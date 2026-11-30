@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.manara.studyorganizer"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.manara.studyorganizer"

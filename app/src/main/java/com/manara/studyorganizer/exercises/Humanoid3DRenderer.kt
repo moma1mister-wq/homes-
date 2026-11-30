@@ -268,7 +268,7 @@ private fun rotZ(v: Vec3, deg: Float): Vec3 {
     return Vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z)
 }
 
-fun buildArticulatedBones(pose: RigPose): Pair<List<RenderBone>, Vec3> {
+private fun buildArticulatedBones(pose: RigPose): Pair<List<RenderBone>, Vec3> {
     val pelvis = Vec3(0f, pose.pelvisY, pose.pelvisZ)
 
     fun torsoTransform(v: Vec3): Vec3 = rotX(rotY(v, pose.torsoYaw), pose.torsoPitch) + pelvis
