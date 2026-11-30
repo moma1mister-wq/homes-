@@ -4,10 +4,5 @@ app/build/
 local.properties
 *.keystore
 *.jks
-node_modules/
-dist/
-public/books/
-public/exercises/
-public/quran.pdf
-public/hisn_almuslim.pdf
-test_write.ts
+.idea/
+*.iml
