@@ -1,3 +1,30 @@
 <resources>
     <string name="app_name">تطبيق تنظيم دراسي</string>
+    <string name="books_title">الكتب</string>
+    <string name="books_unit">كتاب</string>
+    <string name="books_downloaded_unit">محفوظ</string>
+    <string name="books_tab_library">المكتبة</string>
+    <string name="books_tab_plan">خطة القراءة</string>
+    <string name="books_tab_verify">التحقق</string>
+    <string name="books_tab_log">السجل</string>
+    <string name="books_sub_all">جميع الكتب</string>
+    <string name="books_sub_downloads">التنزيلات</string>
+    <string name="books_search_hint">ابحث باسم الكتاب...</string>
+    <string name="books_status_offline">لا يوجد اتصال بالإنترنت — يتم عرض القائمة المحفوظة</string>
+    <string name="books_status_rate_limited">تم بلوغ حد طلبات GitHub مؤقتاً — يتم عرض القائمة المحفوظة</string>
+    <string name="books_status_error">تعذّر التحديث من GitHub — يتم عرض القائمة المحفوظة</string>
+    <string name="books_empty_downloads">لا توجد كتب محمّلة على الجهاز بعد</string>
+    <string name="books_empty_repo">لا توجد ملفات PDF في مستودع %1$s حالياً</string>
+    <string name="books_state_downloading">جاري التحميل</string>
+    <string name="books_state_saved">محفوظ</string>
+    <string name="books_state_not_downloaded">غير محمّل</string>
+    <string name="books_action_download">تحميل</string>
+    <string name="books_action_open">فتح الكتاب</string>
+    <string name="books_action_delete_device">حذف من الجهاز</string>
+    <string name="books_not_saved_on_device">الكتاب غير محفوظ على الجهاز</string>
+    <string name="books_page_of">%1$d / %2$d</string>
+    <string name="books_short_page">ص %1$d</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_back">رجوع</string>
+    <string name="action_reset_zoom">العودة للصفحة الكاملة</string>
 </resources>

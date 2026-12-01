@@ -246,7 +246,8 @@ fun SectionSettingsScreen(
                 item {
                     var scrollDir by remember { mutableStateOf(db.getSectionSetting("books", "scroll_direction", "horizontal")) }
                     var zoom by remember { mutableStateOf(db.getSectionSetting("books", "default_zoom", "1.0")) }
-                    val storedMb = remember { String.format("%.2f MB", BooksRepository.calculateStoredBooksMb(context)) }
+                    val storedMb = remember { String.format(java.util.Locale.US, "%.2f MB", BooksRepository.calculateStoredBooksMb(context)) }
+                    val storedCount = remember { BooksRepository.countDownloadedBooks(context) }
                     var plans by remember { mutableStateOf(db.getReadingPlans()) }
                     var savedBooks by remember { mutableStateOf(db.getBooksWithSavedVerifiedPages()) }
                     val activePlan = plans.firstOrNull()
@@ -276,7 +277,9 @@ fun SectionSettingsScreen(
                                         }) { Text("${z}x", color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
                                     }
                                 }
-                                Text("حجم الكتب المخزنة على الجهاز: $storedMb", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("حجم الكتب المحمّلة: $storedMb ($storedCount كتاب)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("مستودع الكتب: ${BooksRepository.BOOKS_REPO_NAME}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Purple700)
+                                Text(BooksRepository.BOOKS_REPO_URL, fontSize = 11.sp, color = Emerald600)
                             }
                         }
 

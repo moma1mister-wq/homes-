@@ -3,10 +3,15 @@ package com.manara.studyorganizer.ui.screens
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
@@ -32,43 +34,64 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ZoomOutMap
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.data.BookEntry
 import com.manara.studyorganizer.data.BooksRepository
+import com.manara.studyorganizer.data.BooksSyncStatus
 import com.manara.studyorganizer.data.StudyDatabaseHelper
 import com.manara.studyorganizer.ui.theme.Emerald100
 import com.manara.studyorganizer.ui.theme.Emerald400
@@ -78,9 +101,17 @@ import com.manara.studyorganizer.ui.theme.Purple100
 import com.manara.studyorganizer.ui.theme.Purple600
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.Purple900
+import com.manara.studyorganizer.ui.theme.Rose500
+import com.manara.studyorganizer.ui.theme.Slate500
 import com.manara.studyorganizer.ui.theme.White
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BooksScreen(
     db: StudyDatabaseHelper,
@@ -89,14 +120,33 @@ fun BooksScreen(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
-    val books = remember { BooksRepository.loadAll(context) }
-    val categories = remember(books) { listOf("الأقسام") + books.map { it.category }.distinct() }
+    val scope = rememberCoroutineScope()
+
+    var books by remember { mutableStateOf(BooksRepository.loadCachedBooks(context)) }
+    var syncStatus by remember { mutableStateOf(BooksSyncStatus.IDLE) }
+    var isRefreshing by remember { mutableStateOf(false) }
     var booksSubTab by remember(initialSubTab) { mutableStateOf(initialSubTab) }
+    var libraryFilterTab by remember { mutableStateOf("all") } // "all" | "downloads"
     var verifyPlanId by remember(initialVerifyPlanId) { mutableStateOf(initialVerifyPlanId) }
-    var selectedCategory by remember { mutableStateOf("الأقسام") }
     var searchQuery by remember { mutableStateOf("") }
+    var downloadVersion by remember { mutableIntStateOf(0) }
+    val activeDownloads by BooksRepository.downloads.collectAsState()
 
     var openingBook by remember { mutableStateOf<Pair<BookEntry, Int>?>(null) }
+
+    fun triggerSync() {
+        scope.launch {
+            isRefreshing = true
+            val res = BooksRepository.syncFromGitHub(context)
+            books = res.books
+            syncStatus = res.status
+            isRefreshing = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        triggerSync()
+    }
 
     val activeBook = openingBook
     if (activeBook != null) {
@@ -109,14 +159,14 @@ fun BooksScreen(
         return
     }
 
-    val searchHits = remember(books, selectedCategory, searchQuery) {
-        if (searchQuery.isNotBlank()) {
-            BooksRepository.search(books, searchQuery)
-        } else if (selectedCategory == "الأقسام") {
-            emptyList()
-        } else {
-            books.filter { it.category == selectedCategory }.map { com.manara.studyorganizer.data.BookSearchHit(it) }
-        }
+    val downloadedBooks = remember(books, downloadVersion) {
+        books.filter { BooksRepository.isBookDownloaded(context, it.id) }
+    }
+    val visibleBase = remember(books, downloadedBooks, libraryFilterTab) {
+        if (libraryFilterTab == "downloads") downloadedBooks else books
+    }
+    val filteredBooks = remember(visibleBase, searchQuery) {
+        BooksRepository.search(visibleBase, searchQuery)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -135,20 +185,39 @@ fun BooksScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("الكتب", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("${books.size} كتاب", fontSize = 12.sp, color = Emerald600, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.books_title), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            text = "${books.size} ${stringResource(R.string.books_unit)} • ${downloadedBooks.size} ${stringResource(R.string.books_downloaded_unit)}",
+                            fontSize = 12.sp,
+                            color = Emerald600,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onOpenSettings() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Emerald600, modifier = Modifier.size(20.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Purple100)
+                                .clickable { triggerSync() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Purple700, modifier = Modifier.size(19.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { onOpenSettings() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Settings, contentDescription = null, tint = Emerald600, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier
@@ -157,10 +226,10 @@ fun BooksScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "library" to "المكتبة",
-                        "plan" to "خطة القراءة",
-                        "verify" to "التحقق",
-                        "log" to "السجل"
+                        "library" to stringResource(R.string.books_tab_library),
+                        "plan" to stringResource(R.string.books_tab_plan),
+                        "verify" to stringResource(R.string.books_tab_verify),
+                        "log" to stringResource(R.string.books_tab_log)
                     ).forEach { (key, lbl) ->
                         val sel = booksSubTab == key
                         Surface(
@@ -181,41 +250,63 @@ fun BooksScreen(
 
                 if (booksSubTab == "library") {
                     Spacer(modifier = Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "all" to "${stringResource(R.string.books_sub_all)} (${books.size})",
+                            "downloads" to "${stringResource(R.string.books_sub_downloads)} (${downloadedBooks.size})"
+                        ).forEach { (key, lbl) ->
+                            val sel = libraryFilterTab == key
+                            Surface(
+                                shape = CircleShape,
+                                color = if (sel) Purple700 else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { libraryFilterTab = key }
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    color = if (sel) White else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("بحث في الأقسام، أسماء الكتب، ونصوص الصفحات...", fontSize = 12.sp) },
+                        placeholder = { Text(stringResource(R.string.books_search_hint), fontSize = 12.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Purple600) },
                         singleLine = true,
                         shape = CircleShape,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        categories.forEach { cat ->
-                            val sel = cat == selectedCategory && searchQuery.isBlank()
-                            Surface(
-                                shape = CircleShape,
-                                color = if (sel) Purple700 else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.clickable {
-                                    searchQuery = ""
-                                    selectedCategory = cat
-                                }
-                            ) {
-                                Text(
-                                    text = cat,
-                                    color = if (sel) White else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                )
-                            }
+                    val bannerMsg = when (syncStatus) {
+                        BooksSyncStatus.OFFLINE -> stringResource(R.string.books_status_offline)
+                        BooksSyncStatus.RATE_LIMITED -> stringResource(R.string.books_status_rate_limited)
+                        BooksSyncStatus.ERROR -> stringResource(R.string.books_status_error)
+                        else -> ""
+                    }
+                    if (bannerMsg.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Purple100.copy(alpha = 0.7f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = bannerMsg,
+                                color = Purple700,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
                         }
                     }
                 }
@@ -242,95 +333,184 @@ fun BooksScreen(
             return
         }
 
-        if (searchQuery.isBlank() && selectedCategory == "الأقسام") {
-            val catGroups = remember(books) { books.groupBy { it.category }.entries.toList() }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 90.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(catGroups) { (catName, list) ->
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedCategory = catName }
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(Purple100),
-                                contentAlignment = Alignment.Center
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = { triggerSync() },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            if (filteredBooks.isEmpty()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp)
+                ) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = Purple700)
+                                Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = Purple600, modifier = Modifier.size(38.dp))
+                                Text(
+                                    text = if (libraryFilterTab == "downloads") {
+                                        stringResource(R.string.books_empty_downloads)
+                                    } else {
+                                        stringResource(R.string.books_empty_repo, BooksRepository.BOOKS_REPO_NAME)
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
                             }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(catName, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 2)
-                            Text("${list.size} كتاب", fontSize = 12.sp, color = Emerald600, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 90.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(searchHits, key = { "${it.book.id}_${it.matchedPage}" }) { hit ->
-                    val b = hit.book
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val startPg = if (hit.matchedPage > 1) hit.matchedPage else (db.getBookLastPage(b.id) + 1)
-                                openingBook = b to startPg
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(filteredBooks, key = { it.id }) { book ->
+                        val dlProgress = activeDownloads[book.id]
+                        val isDownloaded = remember(book.id, downloadVersion) {
+                            BooksRepository.isBookDownloaded(context, book.id)
+                        }
+                        val statusLabel = when {
+                            dlProgress != null -> stringResource(R.string.books_state_downloading)
+                            isDownloaded -> stringResource(R.string.books_state_saved)
+                            else -> stringResource(R.string.books_state_not_downloaded)
+                        }
+                        val statusColor = when {
+                            dlProgress != null -> Purple700
+                            isDownloaded -> Emerald600
+                            else -> Slate500
+                        }
+                        val sizeText = String.format(Locale.US, "%.2f MB", book.sizeMb)
+
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp, 72.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Brush.linearGradient(listOf(Purple900, Indigo600))),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = Emerald400)
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (b.subcategory.isNotBlank()) "${b.category} • ${b.subcategory}" else b.category,
-                                    fontSize = 11.sp,
-                                    color = Emerald600,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(b.title, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
-                                if (hit.matchedSnippet.isNotBlank()) {
-                                    Text(
-                                        text = "ص ${hit.matchedPage}: ${hit.matchedSnippet}",
-                                        fontSize = 11.sp,
-                                        color = Purple700,
-                                        maxLines = 2
-                                    )
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(50.dp, 62.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Brush.linearGradient(listOf(Purple900, Indigo600))),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.MenuBook,
+                                            contentDescription = null,
+                                            tint = Emerald400
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(book.title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(sizeText, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                                            Surface(shape = CircleShape, color = statusColor.copy(alpha = 0.14f)) {
+                                                Text(
+                                                    text = statusLabel,
+                                                    color = statusColor,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (dlProgress != null) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "${dlProgress.percent}%",
+                                                color = Purple700,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 13.sp
+                                            )
+                                            OutlinedButton(
+                                                onClick = { BooksRepository.cancelDownload(book.id) },
+                                                shape = CircleShape,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Close, contentDescription = null, tint = Rose500, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(stringResource(R.string.action_cancel), color = Rose500, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { (dlProgress.percent / 100f).coerceIn(0f, 1f) },
+                                            color = Emerald600,
+                                            trackColor = Purple100,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(7.dp)
+                                                .clip(CircleShape)
+                                        )
+                                    }
+                                } else if (isDownloaded) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = {
+                                                val startPg = db.getBookLastPage(book.id) + 1
+                                                openingBook = book to startPg
+                                            },
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(stringResource(R.string.books_action_open), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                BooksRepository.deleteDownloadedBook(context, book.id)
+                                                downloadVersion++
+                                            },
+                                            shape = CircleShape
+                                        ) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = Rose500, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(stringResource(R.string.books_action_delete_device), color = Rose500, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 } else {
-                                    Text("${b.pages} صفحة • ${b.sizeMb} MB", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Button(
+                                        onClick = {
+                                            scope.launch {
+                                                val ok = BooksRepository.downloadBook(context, book)
+                                                if (!ok && syncStatus == BooksSyncStatus.IDLE) {
+                                                    syncStatus = BooksSyncStatus.OFFLINE
+                                                }
+                                                downloadVersion++
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(containerColor = Purple700),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = White, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(stringResource(R.string.books_action_download), color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
@@ -349,11 +529,13 @@ private fun NativePdfReaderView(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
-    val pdfFile = remember(book.id) { BooksRepository.resolveBookFile(context, book.relPath) }
+    val pdfFile = remember(book.id) { BooksRepository.getDownloadedBookFile(context, book.id) }
     val scrollDir = remember { db.getSectionSetting("books", "scroll_direction", "horizontal") }
     val defaultZoom = remember { db.getSectionSetting("books", "default_zoom", "1.0").toFloatOrNull() ?: 1f }
     var zoomScale by remember { mutableFloatStateOf(defaultZoom) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
     var bookmarks by remember { mutableStateOf(db.getBookBookmarks(book.id)) }
+    var showBookmarksBar by remember { mutableStateOf(false) }
 
     if (pdfFile == null) {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -364,9 +546,9 @@ private fun NativePdfReaderView(
             ) {
                 Text(book.title, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(book.relPath, fontSize = 12.sp, color = Purple600)
+                Text(stringResource(R.string.books_not_saved_on_device), fontSize = 13.sp, color = Purple600)
                 Spacer(modifier = Modifier.height(16.dp))
-                TextButton(onClick = onClose) { Text("رجوع") }
+                TextButton(onClick = onClose) { Text(stringResource(R.string.action_back)) }
             }
         }
         return
@@ -374,6 +556,9 @@ private fun NativePdfReaderView(
 
     val pfd = remember(pdfFile) { ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY) }
     val renderer = remember(pfd) { PdfRenderer(pfd) }
+    val renderMutex = remember(renderer) { Mutex() }
+    val pageBitmapCache = remember(book.id) { LruCache<Int, ImageBitmap>(5) }
+
     DisposableEffect(renderer, pfd) {
         onDispose {
             try { renderer.close() } catch (_: Exception) {}
@@ -386,9 +571,12 @@ private fun NativePdfReaderView(
     val hPager = rememberPagerState(initialPage = startIdx, pageCount = { totalPages })
     val vPager = rememberPagerState(initialPage = startIdx, pageCount = { totalPages })
     val activePage = if (scrollDir == "vertical") vPager.currentPage else hPager.currentPage
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(activePage) {
         db.saveBookLastPage(book.id, activePage)
+        zoomScale = defaultZoom
+        panOffset = Offset.Zero
     }
 
     val isBookmarked = bookmarks.contains(activePage + 1)
@@ -399,86 +587,249 @@ private fun NativePdfReaderView(
             shadowElevation = 4.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = onClose) { Text("إغلاق", fontWeight = FontWeight.Bold, color = Purple700) }
-                Text("${activePage + 1} / $totalPages", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { zoomScale = (zoomScale + 0.25f).coerceAtMost(3f) }) {
-                        Text("+", color = Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Purple700, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.action_back), fontWeight = FontWeight.Bold, color = Purple700)
                     }
-                    Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { zoomScale = (zoomScale - 0.25f).coerceAtLeast(1f) }) {
-                        Text("-", color = Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+
+                    Text(
+                        stringResource(R.string.books_page_of, activePage + 1, totalPages),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { zoomScale = (zoomScale + 0.25f).coerceAtMost(3f) }) {
+                            Text("+", color = Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        }
+                        Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
+                            zoomScale = (zoomScale - 0.25f).coerceAtLeast(1f)
+                            if (zoomScale <= 1.03f) panOffset = Offset.Zero
+                        }) {
+                            Text("-", color = Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Emerald100)
+                                .clickable { bookmarks = db.toggleBookBookmark(book.id, activePage + 1) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = null,
+                                tint = Emerald600,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        if (bookmarks.isNotEmpty()) {
+                            Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { showBookmarksBar = !showBookmarksBar }) {
+                                Text("${bookmarks.size}", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
+                        }
                     }
-                    Box(
+                }
+
+                if (showBookmarksBar && bookmarks.isNotEmpty()) {
+                    Row(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Emerald100)
-                            .clickable { bookmarks = db.toggleBookBookmark(book.id, activePage + 1) },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = null,
-                            tint = Emerald600,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        bookmarks.forEach { pg ->
+                            Surface(
+                                shape = CircleShape,
+                                color = Emerald100,
+                                modifier = Modifier.clickable {
+                                    scope.launch {
+                                        val target = (pg - 1).coerceIn(0, totalPages - 1)
+                                        if (scrollDir == "vertical") vPager.scrollToPage(target)
+                                        else hPager.scrollToPage(target)
+                                    }
+                                    showBookmarksBar = false
+                                }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.books_short_page, pg),
+                                    color = Emerald600,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        if (scrollDir == "vertical") {
-            VerticalPager(state = vPager, modifier = Modifier.fillMaxSize()) { idx ->
-                PdfPageBitmapView(renderer = renderer, pageIndex = idx, zoomScale = zoomScale)
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (scrollDir == "vertical") {
+                VerticalPager(
+                    state = vPager,
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = zoomScale <= 1.03f,
+                    modifier = Modifier.fillMaxSize()
+                ) { idx ->
+                    PdfPageBitmapView(
+                        renderer = renderer,
+                        mutex = renderMutex,
+                        cache = pageBitmapCache,
+                        pageIndex = idx,
+                        zoomScale = if (vPager.currentPage == idx) zoomScale else 1f,
+                        panOffset = if (vPager.currentPage == idx) panOffset else Offset.Zero,
+                        onTransform = { z, p ->
+                            zoomScale = (zoomScale * z).coerceIn(1f, 3f)
+                            panOffset = if (zoomScale <= 1.03f) Offset.Zero else panOffset + p
+                        },
+                        onDoubleTap = {
+                            if (zoomScale > 1.03f) {
+                                zoomScale = 1f
+                                panOffset = Offset.Zero
+                            } else zoomScale = 1.75f
+                        }
+                    )
+                }
+            } else {
+                HorizontalPager(
+                    state = hPager,
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = zoomScale <= 1.03f,
+                    modifier = Modifier.fillMaxSize()
+                ) { idx ->
+                    PdfPageBitmapView(
+                        renderer = renderer,
+                        mutex = renderMutex,
+                        cache = pageBitmapCache,
+                        pageIndex = idx,
+                        zoomScale = if (hPager.currentPage == idx) zoomScale else 1f,
+                        panOffset = if (hPager.currentPage == idx) panOffset else Offset.Zero,
+                        onTransform = { z, p ->
+                            zoomScale = (zoomScale * z).coerceIn(1f, 3f)
+                            panOffset = if (zoomScale <= 1.03f) Offset.Zero else panOffset + p
+                        },
+                        onDoubleTap = {
+                            if (zoomScale > 1.03f) {
+                                zoomScale = 1f
+                                panOffset = Offset.Zero
+                            } else zoomScale = 1.75f
+                        }
+                    )
+                }
             }
-        } else {
-            HorizontalPager(state = hPager, modifier = Modifier.fillMaxSize()) { idx ->
-                PdfPageBitmapView(renderer = renderer, pageIndex = idx, zoomScale = zoomScale)
+
+            if (zoomScale > 1.03f) {
+                Surface(
+                    shape = CircleShape,
+                    color = Purple700.copy(alpha = 0.9f),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp)
+                        .clickable {
+                            zoomScale = 1f
+                            panOffset = Offset.Zero
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Rounded.ZoomOutMap, contentDescription = null, tint = White, modifier = Modifier.size(16.dp))
+                        Text(stringResource(R.string.action_reset_zoom), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PdfPageBitmapView(renderer: PdfRenderer, pageIndex: Int, zoomScale: Float) {
-    val bmp = remember(renderer, pageIndex) {
-        val page = renderer.openPage(pageIndex)
-        val w = (page.width * 2).coerceAtMost(1800)
-        val h = (page.height * 2).coerceAtMost(2600)
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        bitmap.eraseColor(android.graphics.Color.WHITE)
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        page.close()
-        bitmap.asImageBitmap()
+private fun PdfPageBitmapView(
+    renderer: PdfRenderer,
+    mutex: Mutex,
+    cache: LruCache<Int, ImageBitmap>,
+    pageIndex: Int,
+    zoomScale: Float,
+    panOffset: Offset,
+    onTransform: (Float, Offset) -> Unit,
+    onDoubleTap: () -> Unit
+) {
+    val bmp by produceState<ImageBitmap?>(initialValue = cache.get(pageIndex), renderer, pageIndex) {
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.Default) {
+            cache.get(pageIndex)?.let { return@withContext it }
+            mutex.withLock {
+                cache.get(pageIndex)?.let { return@withLock it }
+                val page = renderer.openPage(pageIndex)
+                val targetW = (page.width * 2).coerceIn(720, 1600)
+                val ratio = page.height.toFloat() / page.width.coerceAtLeast(1)
+                val targetH = (targetW * ratio).toInt().coerceAtLeast(1)
+                val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(android.graphics.Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                page.close()
+                bitmap.asImageBitmap().also { cache.put(pageIndex, it) }
+            }
+        }
     }
-    var userScale by remember { mutableFloatStateOf(1f) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTransformGestures { _, _, zoom, _ ->
-                    userScale = (userScale * zoom).coerceIn(1f, 3f)
+            .clipToBounds()
+            .pointerInput(pageIndex) {
+                detectTapGestures(onDoubleTap = { onDoubleTap() })
+            }
+            .pointerInput(pageIndex, zoomScale > 1.03f) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed >= 2 || zoomScale > 1.03f) {
+                            val z = event.calculateZoom()
+                            val p = event.calculatePan()
+                            if (z != 1f || p != Offset.Zero) {
+                                onTransform(z, p)
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            bitmap = bmp,
-            contentDescription = null,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer(
-                    scaleX = (zoomScale * userScale).coerceIn(1f, 3.5f),
-                    scaleY = (zoomScale * userScale).coerceIn(1f, 3.5f)
-                )
-        )
+        val image = bmp
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = zoomScale,
+                        scaleY = zoomScale,
+                        translationX = panOffset.x,
+                        translationY = panOffset.y
+                    )
+            )
+        } else {
+            CircularProgressIndicator(color = Purple700, modifier = Modifier.size(32.dp))
+        }
     }
 }
