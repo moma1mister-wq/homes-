@@ -293,7 +293,7 @@ private fun AthkarDirectoryView(
                 item.text,
                 item.title,
                 item.categoryAr,
-                AppLocale.athkarSectionTitle(context, item.sectionKey, item.categoryAr)
+                AppLocale.athkarSectionTitle(context, item.category, item.categoryAr)
             )
         }
     }
@@ -739,7 +739,7 @@ private fun BrowseZikrCard(item: AthkarEntry, number: Int? = null) {
 
             Surface(shape = CircleShape, color = Purple100) {
                 Text(
-                    text = AppLocale.athkarSectionTitle(context, item.sectionKey, item.categoryAr),
+                    text = AppLocale.athkarSectionTitle(context, item.category, item.categoryAr),
                     color = Purple700,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
