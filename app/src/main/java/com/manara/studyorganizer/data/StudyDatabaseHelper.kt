@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class StudyDatabaseHelper(context: Context) :
-    SQLiteOpenHelper(context, "study_organizer.db", null, 3) {
+    SQLiteOpenHelper(context, "study_organizer.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -102,6 +102,7 @@ class StudyDatabaseHelper(context: Context) :
 
         createReadingTables(db)
         createExerciseTables(db)
+        createAthkarTables(db)
         seedInitialSchedule(db)
     }
 
@@ -112,6 +113,60 @@ class StudyDatabaseHelper(context: Context) :
         if (oldVersion < 3) {
             createExerciseTables(db)
         }
+        if (oldVersion < 4) {
+            createAthkarTables(db)
+        }
+    }
+
+    private fun createAthkarTables(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS athkar_sections (
+                section_key TEXT PRIMARY KEY,
+                title_ar TEXT NOT NULL,
+                sort_order INTEGER NOT NULL
+            )
+        """)
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS athkar_items (
+                id TEXT PRIMARY KEY,
+                section_key TEXT NOT NULL,
+                section_title TEXT NOT NULL,
+                section_order INTEGER NOT NULL,
+                item_order INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                text TEXT NOT NULL,
+                count INTEGER NOT NULL,
+                count_label TEXT NOT NULL,
+                period TEXT NOT NULL DEFAULT 'both',
+                explicit_count INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS athkar_schedules (
+                schedule_key TEXT PRIMARY KEY,
+                section_key TEXT NOT NULL,
+                label_ar TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                time_mode TEXT NOT NULL DEFAULT 'fixed',
+                hour24 INTEGER NOT NULL DEFAULT 8,
+                minute INTEGER NOT NULL DEFAULT 0,
+                offset_minutes INTEGER NOT NULL DEFAULT 0,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS athkar_session_state (
+                session_key TEXT NOT NULL,
+                date_str TEXT NOT NULL,
+                title_ar TEXT NOT NULL,
+                current_index INTEGER NOT NULL DEFAULT 0,
+                current_count INTEGER NOT NULL DEFAULT 0,
+                total_items INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'جارية',
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (session_key, date_str)
+            )
+        """)
     }
 
     private fun createExerciseTables(db: SQLiteDatabase) {
@@ -379,7 +434,269 @@ class StudyDatabaseHelper(context: Context) :
         return current
     }
 
-    // Athkar Count
+    // Athkar Count & Full Local Storage
+    fun hasAthkarSeeded(): Boolean {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM athkar_items", null).use { c ->
+            return c.moveToFirst() && c.getInt(0) > 0
+        }
+    }
+
+    fun replaceAllAthkarFromSeed(entries: List<AthkarEntry>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("athkar_items", null, null)
+            db.delete("athkar_sections", null, null)
+            db.delete("athkar_counts", null, null)
+            db.delete("athkar_session_state", null, null)
+
+            val seenSections = linkedMapOf<String, Pair<String, Int>>()
+            entries.forEach { e ->
+                seenSections.putIfAbsent(e.category, e.categoryAr to e.sectionOrder)
+                db.insertWithOnConflict("athkar_items", null, ContentValues().apply {
+                    put("id", e.id)
+                    put("section_key", e.category)
+                    put("section_title", e.categoryAr)
+                    put("section_order", e.sectionOrder)
+                    put("item_order", e.itemOrder)
+                    put("title", e.title)
+                    put("text", e.text)
+                    put("count", e.count)
+                    put("count_label", e.countLabel)
+                    put("period", e.period)
+                    put("explicit_count", if (e.explicitCount) 1 else 0)
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+
+            seenSections.forEach { (secKey, meta) ->
+                db.insertWithOnConflict("athkar_sections", null, ContentValues().apply {
+                    put("section_key", secKey)
+                    put("title_ar", meta.first)
+                    put("sort_order", meta.second)
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getAthkarSections(): List<AthkarSectionInfo> {
+        val list = mutableListOf<AthkarSectionInfo>()
+        readableDatabase.rawQuery(
+            """
+            SELECT s.section_key, s.title_ar, s.sort_order,
+                   (SELECT COUNT(*) FROM athkar_items i WHERE i.section_key = s.section_key)
+            FROM athkar_sections s
+            ORDER BY s.sort_order ASC
+            """.trimIndent(),
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(AthkarSectionInfo(c.getString(0), c.getString(1), c.getInt(2), c.getInt(3)))
+            }
+        }
+        return list
+    }
+
+    fun getAllAthkarItems(): List<AthkarEntry> {
+        val list = mutableListOf<AthkarEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id, section_key, section_title, section_order, item_order, title, text, count, count_label, period, explicit_count FROM athkar_items ORDER BY section_order ASC, item_order ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(readAthkarCursor(c))
+            }
+        }
+        return list
+    }
+
+    fun getAthkarItemsBySection(sectionKey: String): List<AthkarEntry> {
+        val list = mutableListOf<AthkarEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id, section_key, section_title, section_order, item_order, title, text, count, count_label, period, explicit_count FROM athkar_items WHERE section_key = ? ORDER BY item_order ASC",
+            arrayOf(sectionKey)
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(readAthkarCursor(c))
+            }
+        }
+        return list
+    }
+
+    private fun readAthkarCursor(c: android.database.Cursor): AthkarEntry {
+        return AthkarEntry(
+            id = c.getString(0),
+            category = c.getString(1),
+            categoryAr = c.getString(2),
+            sectionOrder = c.getInt(3),
+            itemOrder = c.getInt(4),
+            title = c.getString(5),
+            text = c.getString(6),
+            count = c.getInt(7),
+            countLabel = c.getString(8),
+            period = c.getString(9),
+            explicitCount = c.getInt(10) == 1
+        )
+    }
+
+    fun ensureDefaultAthkarSchedules() {
+        val existing = getAthkarSchedules().associateBy { it.scheduleKey }
+        val morningEn = if (existing["morning"] != null) existing["morning"]!!.enabled else (getSectionSetting("athkar", "notify_morning", "1") == "1")
+        val eveningEn = if (existing["evening"] != null) existing["evening"]!!.enabled else (getSectionSetting("athkar", "notify_evening", "1") == "1")
+        val sleepEn = if (existing["sleep"] != null) existing["sleep"]!!.enabled else (getSectionSetting("athkar", "notify_sleep", "1") == "1")
+        val sleepH = existing["sleep"]?.hour24 ?: (getSectionSetting("athkar", "sleep_hour", "22").toIntOrNull() ?: 22)
+        val sleepM = existing["sleep"]?.minute ?: (getSectionSetting("athkar", "sleep_min", "30").toIntOrNull() ?: 30)
+
+        val defaults = mutableListOf(
+            AthkarScheduleConfig("morning", "morning_evening", "أذكار الصباح", morningEn, "prayer", 5, 30, 0),
+            AthkarScheduleConfig("evening", "morning_evening", "أذكار المساء", eveningEn, "prayer", 15, 30, 0),
+            AthkarScheduleConfig("sleep", "sleep", "أذكار النوم", sleepEn, "fixed", sleepH, sleepM, 0)
+        )
+        getAthkarSections().filter { it.sectionKey != "morning_evening" && it.sectionKey != "sleep" }.forEach { sec ->
+            val prev = existing[sec.sectionKey]
+            val defHour = when (sec.sectionKey) {
+                "wakeup" -> 6
+                "wudu_prayer" -> 12
+                "food" -> 14
+                else -> 10
+            }
+            defaults.add(
+                prev ?: AthkarScheduleConfig(
+                    scheduleKey = sec.sectionKey,
+                    sectionKey = sec.sectionKey,
+                    labelAr = sec.titleAr,
+                    enabled = false,
+                    timeMode = "fixed",
+                    hour24 = defHour,
+                    minute = 0,
+                    offsetMinutes = 0
+                )
+            )
+        }
+
+        val db = writableDatabase
+        defaults.forEachIndexed { idx, cfg ->
+            if (!existing.containsKey(cfg.scheduleKey)) {
+                db.insertWithOnConflict("athkar_schedules", null, ContentValues().apply {
+                    put("schedule_key", cfg.scheduleKey)
+                    put("section_key", cfg.sectionKey)
+                    put("label_ar", cfg.labelAr)
+                    put("enabled", if (cfg.enabled) 1 else 0)
+                    put("time_mode", cfg.timeMode)
+                    put("hour24", cfg.hour24)
+                    put("minute", cfg.minute)
+                    put("offset_minutes", cfg.offsetMinutes)
+                    put("sort_order", idx)
+                }, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+        }
+    }
+
+    fun getAthkarSchedules(): List<AthkarScheduleConfig> {
+        val list = mutableListOf<AthkarScheduleConfig>()
+        readableDatabase.rawQuery(
+            "SELECT schedule_key, section_key, label_ar, enabled, time_mode, hour24, minute, offset_minutes FROM athkar_schedules ORDER BY sort_order ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                list.add(
+                    AthkarScheduleConfig(
+                        scheduleKey = c.getString(0),
+                        sectionKey = c.getString(1),
+                        labelAr = c.getString(2),
+                        enabled = c.getInt(3) == 1,
+                        timeMode = c.getString(4),
+                        hour24 = c.getInt(5),
+                        minute = c.getInt(6),
+                        offsetMinutes = c.getInt(7)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun upsertAthkarSchedule(cfg: AthkarScheduleConfig, sortOrder: Int? = null) {
+        val existingOrder = readableDatabase.rawQuery(
+            "SELECT sort_order FROM athkar_schedules WHERE schedule_key = ?",
+            arrayOf(cfg.scheduleKey)
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 99 }
+        writableDatabase.insertWithOnConflict("athkar_schedules", null, ContentValues().apply {
+            put("schedule_key", cfg.scheduleKey)
+            put("section_key", cfg.sectionKey)
+            put("label_ar", cfg.labelAr)
+            put("enabled", if (cfg.enabled) 1 else 0)
+            put("time_mode", cfg.timeMode)
+            put("hour24", cfg.hour24)
+            put("minute", cfg.minute)
+            put("offset_minutes", cfg.offsetMinutes)
+            put("sort_order", sortOrder ?: existingOrder)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getAthkarSessionState(sessionKey: String, dateStr: String): AthkarSessionState? {
+        readableDatabase.rawQuery(
+            "SELECT session_key, date_str, title_ar, current_index, current_count, total_items, status, updated_at FROM athkar_session_state WHERE session_key = ? AND date_str = ?",
+            arrayOf(sessionKey, dateStr)
+        ).use { c ->
+            if (c.moveToFirst()) {
+                return AthkarSessionState(
+                    sessionKey = c.getString(0),
+                    dateStr = c.getString(1),
+                    titleAr = c.getString(2),
+                    currentIndex = c.getInt(3),
+                    currentCount = c.getInt(4),
+                    totalItems = c.getInt(5),
+                    status = c.getString(6),
+                    updatedAt = c.getLong(7)
+                )
+            }
+        }
+        return null
+    }
+
+    fun upsertAthkarSessionState(state: AthkarSessionState) {
+        writableDatabase.insertWithOnConflict("athkar_session_state", null, ContentValues().apply {
+            put("session_key", state.sessionKey)
+            put("date_str", state.dateStr)
+            put("title_ar", state.titleAr)
+            put("current_index", state.currentIndex)
+            put("current_count", state.currentCount)
+            put("total_items", state.totalItems)
+            put("status", state.status)
+            put("updated_at", state.updatedAt)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun markAthkarMissedIfIncomplete(sessionKey: String, dateStr: String, titleAr: String, totalItems: Int): Boolean {
+        val current = getAthkarSessionState(sessionKey, dateStr)
+        if (current != null && current.status == "منجز") return false
+        upsertAthkarSessionState(
+            AthkarSessionState(
+                sessionKey = sessionKey,
+                dateStr = dateStr,
+                titleAr = titleAr,
+                currentIndex = current?.currentIndex ?: 0,
+                currentCount = current?.currentCount ?: 0,
+                totalItems = current?.totalItems ?: totalItems,
+                status = "غير منجز",
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        return true
+    }
+
+    fun resetAthkarSessionProgress(dateStr: String, sessionKey: String? = null) {
+        if (sessionKey != null) {
+            writableDatabase.delete("athkar_session_state", "session_key = ? AND date_str = ?", arrayOf(sessionKey, dateStr))
+        } else {
+            writableDatabase.delete("athkar_session_state", "date_str = ?", arrayOf(dateStr))
+            writableDatabase.delete("athkar_counts", "date_str = ?", arrayOf(dateStr))
+        }
+    }
+
     fun getAthkarCount(athkarId: String, dateStr: String): Int {
         readableDatabase.rawQuery("SELECT current_count FROM athkar_counts WHERE athkar_id = ? AND date_str = ?", arrayOf(athkarId, dateStr)).use { c ->
             if (c.moveToFirst()) return c.getInt(0)

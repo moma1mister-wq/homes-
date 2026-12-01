@@ -101,3 +101,32 @@ data class ExerciseOverallStats(
     val totalCalories: Int,
     val completedDates: Set<String>
 )
+
+data class AthkarSectionInfo(
+    val sectionKey: String,
+    val titleAr: String,
+    val sortOrder: Int,
+    val itemsCount: Int
+)
+
+data class AthkarScheduleConfig(
+    val scheduleKey: String,
+    val sectionKey: String,
+    val labelAr: String,
+    val enabled: Boolean,
+    val timeMode: String, // "prayer" | "fixed"
+    val hour24: Int,
+    val minute: Int,
+    val offsetMinutes: Int
+)
+
+data class AthkarSessionState(
+    val sessionKey: String,
+    val dateStr: String,
+    val titleAr: String,
+    val currentIndex: Int,
+    val currentCount: Int,
+    val totalItems: Int,
+    val status: String, // "جارية" | "منجز" | "غير منجز"
+    val updatedAt: Long
+)

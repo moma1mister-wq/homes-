@@ -29,6 +29,7 @@ data class PrayerSlot(
 data class DailyPrayerTimes(
     val slots: List<PrayerSlot>,
     val sunrise: String,
+    val sunriseMinutes: Int,
     val nextPrayer: PrayerSlot,
     val minutesRemaining: Int
 )
@@ -106,6 +107,7 @@ object EgyptianPrayerEngine {
         return DailyPrayerTimes(
             slots = slots,
             sunrise = TimeFormat12h.formatTotalMinutes(sunriseMin),
+            sunriseMinutes = sunriseMin,
             nextPrayer = nextSlot,
             minutesRemaining = rem
         )
