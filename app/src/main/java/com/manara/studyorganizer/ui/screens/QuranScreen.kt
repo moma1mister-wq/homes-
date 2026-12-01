@@ -389,6 +389,7 @@ fun QuranScreen(
             }
         }
     }
+    }
 
     if (showIndex) {
         MushafIndexDialog(
