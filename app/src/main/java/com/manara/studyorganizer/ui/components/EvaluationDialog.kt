@@ -54,7 +54,16 @@ fun EvaluationDialog(
         onDismissRequest = onDismiss,
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                Text(if (type == "exercise") "تقييم التمرين" else "تقييم المذاكرة", fontSize = 13.sp, color = Purple700, fontWeight = FontWeight.Bold)
+                Text(
+                    when (type) {
+                        "exercise" -> "تقييم التمرين"
+                        "athkar" -> "تقييم الأذكار"
+                        else -> "تقييم المذاكرة"
+                    },
+                    fontSize = 13.sp,
+                    color = Purple700,
+                    fontWeight = FontWeight.Bold
+                )
                 Text(title, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
             }
         },

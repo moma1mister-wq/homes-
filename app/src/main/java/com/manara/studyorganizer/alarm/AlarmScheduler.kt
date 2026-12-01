@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.manara.studyorganizer.audio.RingtoneRepository
+import com.manara.studyorganizer.data.AthkarRepository
 import com.manara.studyorganizer.data.LocalPrefs
 import com.manara.studyorganizer.data.StudyDatabaseHelper
 import com.manara.studyorganizer.prayer.EgyptianPrayerEngine
@@ -76,26 +77,66 @@ object AlarmScheduler {
             }
         }
 
-        // 2. Athkar
+        // 2. Athkar (Prayer-linked Morning/Evening + Customizable per-section alarms + Window-End auto-miss)
+        AthkarRepository.ensureSeeded(appCtx, db)
         val athkarSound = RingtoneRepository.getSoundForSection(appCtx, db, "athkar")
-        if (db.getSectionSetting("athkar", "notify_morning", "1") == "1") {
-            val fajrMin = prayerTimes.slots.first { it.key == "fajr" }.minutesFromMidnight + 20
-            val target = nextDailyCalendar((fajrMin / 60) % 24, fajrMin % 60)
-            scheduleExact(appCtx, 201, target.timeInMillis, "athkar_morning_${dateFmt.format(target.time)}", "أذكار الصباح", "athkar", athkarSound, "أذكار الصباح")
-        } else cancelExact(appCtx, 201)
+        val athkarSchedules = db.getAthkarSchedules()
+        val fajrMin = prayerTimes.slots.first { it.key == "fajr" }.minutesFromMidnight
+        val sunriseMin = prayerTimes.sunriseMinutes
+        val asrMin = prayerTimes.slots.first { it.key == "asr" }.minutesFromMidnight
+        val maghribMin = prayerTimes.slots.first { it.key == "maghrib" }.minutesFromMidnight
 
-        if (db.getSectionSetting("athkar", "notify_evening", "1") == "1") {
-            val asrMin = prayerTimes.slots.first { it.key == "asr" }.minutesFromMidnight + 20
-            val target = nextDailyCalendar((asrMin / 60) % 24, asrMin % 60)
-            scheduleExact(appCtx, 202, target.timeInMillis, "athkar_evening_${dateFmt.format(target.time)}", "أذكار المساء", "athkar", athkarSound, "أذكار المساء")
-        } else cancelExact(appCtx, 202)
+        athkarSchedules.forEachIndexed { idx, cfg ->
+            val reqCode = 200 + idx
+            if (cfg.enabled) {
+                val (startH, startM) = when {
+                    cfg.scheduleKey == "morning" && cfg.timeMode == "prayer" -> {
+                        val m = (fajrMin + cfg.offsetMinutes).coerceIn(0, 1439)
+                        (m / 60) to (m % 60)
+                    }
+                    cfg.scheduleKey == "evening" && cfg.timeMode == "prayer" -> {
+                        val m = (asrMin + cfg.offsetMinutes).coerceIn(0, 1439)
+                        (m / 60) to (m % 60)
+                    }
+                    else -> cfg.hour24 to cfg.minute
+                }
+                val target = nextDailyCalendar(startH, startM)
+                val targetDate = dateFmt.format(target.time)
+                scheduleExact(
+                    appCtx, reqCode, target.timeInMillis,
+                    "athkar_${cfg.scheduleKey}_$targetDate",
+                    cfg.labelAr,
+                    "athkar_session",
+                    athkarSound,
+                    cfg.labelAr,
+                    subject = cfg.scheduleKey
+                )
+            } else {
+                cancelExact(appCtx, reqCode)
+            }
 
-        if (db.getSectionSetting("athkar", "notify_sleep", "1") == "1") {
-            val h = db.getSectionSetting("athkar", "sleep_hour", "22").toIntOrNull() ?: 22
-            val m = db.getSectionSetting("athkar", "sleep_min", "30").toIntOrNull() ?: 30
-            val target = nextDailyCalendar(h, m)
-            scheduleExact(appCtx, 203, target.timeInMillis, "athkar_sleep_${dateFmt.format(target.time)}", "أذكار النوم", "athkar", athkarSound, "أذكار النوم")
-        } else cancelExact(appCtx, 203)
+            if (cfg.scheduleKey == "morning") {
+                if (cfg.enabled) {
+                    val endCal = nextDailyCalendar(sunriseMin / 60, sunriseMin % 60)
+                    scheduleAthkarWindowEnd(
+                        appCtx, 251, endCal.timeInMillis,
+                        "morning", "أذكار الصباح", 24, dateFmt.format(endCal.time)
+                    )
+                } else {
+                    cancelAthkarWindowEnd(appCtx, 251)
+                }
+            } else if (cfg.scheduleKey == "evening") {
+                if (cfg.enabled) {
+                    val endCal = nextDailyCalendar(maghribMin / 60, maghribMin % 60)
+                    scheduleAthkarWindowEnd(
+                        appCtx, 252, endCal.timeInMillis,
+                        "evening", "أذكار المساء", 23, dateFmt.format(endCal.time)
+                    )
+                } else {
+                    cancelAthkarWindowEnd(appCtx, 252)
+                }
+            }
+        }
 
         // 3. Daily Exercise Alarm + Optional Missed-Day Reminder
         val exSound = RingtoneRepository.getSoundForSection(appCtx, db, "exercises")
@@ -267,6 +308,39 @@ object AlarmScheduler {
     private fun cancelReadingAutoFail(context: Context, requestCode: Int) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(context, ReadingAutoFailReceiver::class.java)
+        val pi = PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        if (pi != null) am.cancel(pi)
+    }
+
+    private fun scheduleAthkarWindowEnd(
+        context: Context,
+        requestCode: Int,
+        triggerAtMillis: Long,
+        sessionKey: String,
+        titleAr: String,
+        totalItems: Int,
+        dateStr: String
+    ) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(context, AthkarWindowEndReceiver::class.java).apply {
+            putExtra("session_key", sessionKey)
+            putExtra("title_ar", titleAr)
+            putExtra("total_items", totalItems)
+            putExtra("date_str", dateStr)
+        }
+        val pi = PendingIntent.getBroadcast(
+            context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+        }
+    }
+
+    private fun cancelAthkarWindowEnd(context: Context, requestCode: Int) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(context, AthkarWindowEndReceiver::class.java)
         val pi = PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
         if (pi != null) am.cancel(pi)
     }

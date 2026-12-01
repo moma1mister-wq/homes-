@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private val pendingNavTab = mutableStateOf<String?>(null)
     private val pendingEvalSubject = mutableStateOf<String?>(null)
     private val pendingVerifyPlanId = mutableStateOf<String?>(null)
+    private val pendingAthkarSessionKey = mutableStateOf<String?>(null)
 
     override fun onResume() {
         super.onResume()
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
             var studySubject by remember { mutableStateOf("Data Structures") }
             var booksInitialSubTab by remember { mutableStateOf("library") }
             var booksVerifyPlanId by remember { mutableStateOf<String?>(null) }
+            var athkarInitialSessionKey by remember { mutableStateOf<String?>(null) }
             var autoLaunchTodayWorkout by remember { mutableStateOf(false) }
             var scheduleList by remember { mutableStateOf(db.getAllScheduleItems()) }
             val ringtones = remember { RingtoneRepository.getEffectiveRingtones(applicationContext, db) }
@@ -118,6 +120,11 @@ class MainActivity : ComponentActivity() {
                         "athkar_or_prayer", "prayers" -> subScreen = "prayers"
                         "schedule" -> { subScreen = null; currentTab = NavTab.SCHEDULE }
                         "athkar" -> { subScreen = null; currentTab = NavTab.ATHKAR }
+                        "athkar_session" -> {
+                            subScreen = null
+                            athkarInitialSessionKey = pendingAthkarSessionKey.value ?: pendingEvalSubject.value
+                            currentTab = NavTab.ATHKAR
+                        }
                         "exercises" -> { subScreen = null; autoLaunchTodayWorkout = false; currentTab = NavTab.EXERCISES }
                         "exercise_today" -> { subScreen = null; autoLaunchTodayWorkout = true; currentTab = NavTab.EXERCISES }
                         "quran" -> { subScreen = null; currentTab = NavTab.QURAN }
@@ -166,8 +173,11 @@ class MainActivity : ComponentActivity() {
                                             onNavigateFromBanner = { alarm ->
                                                 stopActiveAlarm()
                                                 if (alarm.planId != null) pendingVerifyPlanId.value = alarm.planId
+                                                if (alarm.targetTab == "athkar_session" && !alarm.subjectTitle.isNullOrBlank()) {
+                                                    pendingAthkarSessionKey.value = alarm.subjectTitle
+                                                }
                                                 pendingNavTab.value = alarm.targetTab
-                                                if (alarm.subjectTitle != null) studySubject = alarm.subjectTitle
+                                                if (alarm.subjectTitle != null && alarm.targetTab != "athkar_session") studySubject = alarm.subjectTitle
                                             }
                                         )
                                         TopAppHeader(
@@ -287,6 +297,9 @@ class MainActivity : ComponentActivity() {
                                                 )
                                                 NavTab.ATHKAR -> AthkarScreen(
                                                     db = db,
+                                                    initialSessionKey = athkarInitialSessionKey,
+                                                    onConsumeInitialSession = { athkarInitialSessionKey = null },
+                                                    onCompleteAthkarSession = { title -> evalDialog = "athkar" to title },
                                                     onOpenSettings = { subScreen = "sec:athkar" }
                                                 )
                                                 NavTab.SETTINGS -> GeneralSettingsScreen(
@@ -356,7 +369,10 @@ class MainActivity : ComponentActivity() {
         val tab = intent.getStringExtra("target_tab")
         val subj = intent.getStringExtra("subject_title")
         val planId = intent.getStringExtra("plan_id")
-        if (!subj.isNullOrBlank()) pendingEvalSubject.value = subj
+        if (!subj.isNullOrBlank()) {
+            if (tab == "athkar_session") pendingAthkarSessionKey.value = subj
+            else pendingEvalSubject.value = subj
+        }
         if (!planId.isNullOrBlank()) pendingVerifyPlanId.value = planId
         if (!tab.isNullOrBlank()) pendingNavTab.value = tab
     }

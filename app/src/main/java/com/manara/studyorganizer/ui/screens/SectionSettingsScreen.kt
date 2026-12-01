@@ -34,14 +34,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.manara.studyorganizer.alarm.AlarmScheduler
+import com.manara.studyorganizer.data.AthkarRepository
+import com.manara.studyorganizer.data.AthkarScheduleConfig
 import com.manara.studyorganizer.data.BooksRepository
 import com.manara.studyorganizer.data.LocalPrefs
 import com.manara.studyorganizer.data.StudyDatabaseHelper
+import com.manara.studyorganizer.prayer.EgyptianPrayerEngine
+import com.manara.studyorganizer.prayer.PrayerAdjustment
 import com.manara.studyorganizer.ui.theme.Emerald600
 import com.manara.studyorganizer.ui.theme.Purple100
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.White
 import com.manara.studyorganizer.utils.TimeFormat12h
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SectionSettingsScreen(
@@ -466,24 +474,159 @@ fun SectionSettingsScreen(
 
             "athkar" -> {
                 item {
-                    var mEn by remember { mutableStateOf(db.getSectionSetting("athkar", "notify_morning", "1") == "1") }
-                    var eEn by remember { mutableStateOf(db.getSectionSetting("athkar", "notify_evening", "1") == "1") }
-                    var sEn by remember { mutableStateOf(db.getSectionSetting("athkar", "notify_sleep", "1") == "1") }
+                    AthkarRepository.ensureSeeded(context, db)
+                    val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+                    var schedules by remember { mutableStateOf(db.getAthkarSchedules()) }
                     var vib by remember { mutableStateOf(db.getSectionSetting("athkar", "vibrate_on_count", "1") == "1") }
-                    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            listOf(
-                                Triple("أذكار الصباح (بعد الفجر)", mEn) { v: Boolean -> mEn = v; db.setSectionSetting("athkar", "notify_morning", if (v) "1" else "0") },
-                                Triple("أذكار المساء (بعد العصر)", eEn) { v: Boolean -> eEn = v; db.setSectionSetting("athkar", "notify_evening", if (v) "1" else "0") },
-                                Triple("أذكار النوم", sEn) { v: Boolean -> sEn = v; db.setSectionSetting("athkar", "notify_sleep", if (v) "1" else "0") },
-                                Triple("الاهتزاز عند العدّ", vib) { v: Boolean -> vib = v; db.setSectionSetting("athkar", "vibrate_on_count", if (v) "1" else "0") }
-                            ).forEach { (lbl, state, setter) ->
+                    var resetMsg by remember { mutableStateOf("") }
+
+                    val lat = remember { db.getSectionSetting("prayers", "lat", "30.0444").toDoubleOrNull() ?: 30.0444 }
+                    val lng = remember { db.getSectionSetting("prayers", "lng", "31.2357").toDoubleOrNull() ?: 31.2357 }
+                    val adj = remember {
+                        PrayerAdjustment(
+                            fajr = db.getSectionSetting("prayers", "adj_fajr", "0").toIntOrNull() ?: 0,
+                            sunrise = db.getSectionSetting("prayers", "adj_sunrise", "0").toIntOrNull() ?: 0,
+                            dhuhr = db.getSectionSetting("prayers", "adj_dhuhr", "0").toIntOrNull() ?: 0,
+                            asr = db.getSectionSetting("prayers", "adj_asr", "0").toIntOrNull() ?: 0,
+                            maghrib = db.getSectionSetting("prayers", "adj_maghrib", "0").toIntOrNull() ?: 0,
+                            isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
+                        )
+                    }
+                    val prayers = remember(lat, lng, adj) {
+                        EgyptianPrayerEngine.calculate(Calendar.getInstance(), lat, lng, adj)
+                    }
+                    val fajrMin = prayers.slots.first { it.key == "fajr" }.minutesFromMidnight
+                    val sunriseMin = prayers.sunriseMinutes
+                    val asrMin = prayers.slots.first { it.key == "asr" }.minutesFromMidnight
+                    val maghribMin = prayers.slots.first { it.key == "maghrib" }.minutesFromMidnight
+
+                    fun updateCfg(updated: AthkarScheduleConfig) {
+                        db.upsertAthkarSchedule(updated)
+                        schedules = db.getAthkarSchedules()
+                        AlarmScheduler.rescheduleAll(context)
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("إعدادات الجلسة والاهتزاز", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                    Text(lbl, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                    Switch(checked = state, onCheckedChange = {
-                                        setter(it)
-                                        AlarmScheduler.rescheduleAll(context)
+                                    Text("الاهتزاز عند العدّ", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Switch(checked = vib, onCheckedChange = {
+                                        vib = it
+                                        db.setSectionSetting("athkar", "vibrate_on_count", if (it) "1" else "0")
                                     })
+                                }
+                                Button(
+                                    onClick = {
+                                        db.resetAthkarSessionProgress(today)
+                                        resetMsg = "تمت إعادة ضبط تقدّم جلسات اليوم"
+                                    },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Purple100),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("إعادة ضبط تقدّم الجلسة", color = Purple700, fontWeight = FontWeight.Bold)
+                                }
+                                if (resetMsg.isNotBlank()) {
+                                    Text(resetMsg, color = Emerald600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("أوقات وإشعارات الأذكار", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+
+                                schedules.forEach { cfg ->
+                                    val isPrayerLinkedType = cfg.scheduleKey == "morning" || cfg.scheduleKey == "evening"
+                                    val prayerRangeText = when (cfg.scheduleKey) {
+                                        "morning" -> {
+                                            val sMin = if (cfg.timeMode == "prayer") (fajrMin + cfg.offsetMinutes).coerceIn(0, 1439) else cfg.hour24 * 60 + cfg.minute
+                                            "${TimeFormat12h.formatTotalMinutes(sMin)} ← ${TimeFormat12h.formatTotalMinutes(sunriseMin)}"
+                                        }
+                                        "evening" -> {
+                                            val sMin = if (cfg.timeMode == "prayer") (asrMin + cfg.offsetMinutes).coerceIn(0, 1439) else cfg.hour24 * 60 + cfg.minute
+                                            "${TimeFormat12h.formatTotalMinutes(sMin)} ← ${TimeFormat12h.formatTotalMinutes(maghribMin)}"
+                                        }
+                                        else -> TimeFormat12h.format(cfg.hour24, cfg.minute)
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(cfg.labelAr, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                                    Text(prayerRangeText, fontSize = 12.sp, color = Purple700, fontWeight = FontWeight.SemiBold)
+                                                }
+                                                Switch(checked = cfg.enabled, onCheckedChange = { on ->
+                                                    updateCfg(cfg.copy(enabled = on))
+                                                })
+                                            }
+
+                                            if (isPrayerLinkedType) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    val pMode = cfg.timeMode == "prayer"
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = if (pMode) Purple700 else Purple100,
+                                                        modifier = Modifier.clickable { updateCfg(cfg.copy(timeMode = "prayer")) }
+                                                    ) {
+                                                        Text("حسب الصلاة", color = if (pMode) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                                    }
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = if (!pMode) Purple700 else Purple100,
+                                                        modifier = Modifier.clickable { updateCfg(cfg.copy(timeMode = "fixed")) }
+                                                    ) {
+                                                        Text("وقت مخصص", color = if (!pMode) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                                    }
+                                                }
+                                                if (cfg.timeMode == "prayer") {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        val baseLabel = if (cfg.scheduleKey == "morning") "بعد الفجر بـ" else "بعد العصر بـ"
+                                                        Text("$baseLabel ${cfg.offsetMinutes} د", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                            Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
+                                                                updateCfg(cfg.copy(offsetMinutes = (cfg.offsetMinutes - 5).coerceAtLeast(0)))
+                                                            }) { Text("-5 د", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                            Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
+                                                                updateCfg(cfg.copy(offsetMinutes = (cfg.offsetMinutes + 5).coerceAtMost(60)))
+                                                            }) { Text("+5 د", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (!isPrayerLinkedType || cfg.timeMode == "fixed") {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.End,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
+                                                            updateCfg(cfg.copy(hour24 = (cfg.hour24 + 1) % 24))
+                                                        }) { Text("+ ساعة", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                        Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
+                                                            updateCfg(cfg.copy(minute = (cfg.minute + 15) % 60))
+                                                        }) { Text("+15 د", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
