@@ -139,6 +139,7 @@ object ReadingImageVerifier {
         uri: Uri,
         bookName: String
     ): ScannedImageItem {
+        val locCtx = com.manara.studyorganizer.utils.AppLocale.localizedContext(context)
         val bitmap = loadScaledBitmap(context, uri)
             ?: return ScannedImageItem(
                 uri = uri,
@@ -146,7 +147,7 @@ object ReadingImageVerifier {
                 ocrRawText = "",
                 sharpnessScore = 0.0,
                 status = PageCheckStatus.UNREADABLE,
-                statusReason = "تعذرت قراءة الصورة"
+                statusReason = locCtx.getString(com.manara.studyorganizer.R.string.ocr_unreadable_img)
             )
 
         val sharpness = computeSharpnessScore(bitmap)
@@ -158,7 +159,7 @@ object ReadingImageVerifier {
                 ocrRawText = "",
                 sharpnessScore = sharpness,
                 status = PageCheckStatus.UNREADABLE,
-                statusReason = "الصورة غير واضحة"
+                statusReason = locCtx.getString(com.manara.studyorganizer.R.string.ocr_blurry)
             )
         }
 
@@ -173,7 +174,7 @@ object ReadingImageVerifier {
                 ocrRawText = ocrText,
                 sharpnessScore = sharpness,
                 status = PageCheckStatus.UNREADABLE,
-                statusReason = "رقم الصفحة غير مقروء"
+                statusReason = locCtx.getString(com.manara.studyorganizer.R.string.ocr_no_page_num)
             )
         } else {
             ScannedImageItem(
@@ -182,16 +183,18 @@ object ReadingImageVerifier {
                 ocrRawText = ocrText,
                 sharpnessScore = sharpness,
                 status = PageCheckStatus.NEW,
-                statusReason = "تم التعرّف: ص $pageId"
+                statusReason = locCtx.getString(com.manara.studyorganizer.R.string.ocr_detected, pageId)
             )
         }
     }
 
     fun recomputeBatchStatuses(
+        context: Context,
         items: List<ScannedImageItem>,
         bookName: String,
         db: StudyDatabaseHelper
     ): List<ScannedImageItem> {
+        val locCtx = com.manara.studyorganizer.utils.AppLocale.localizedContext(context)
         val seenInBatch = mutableSetOf<String>()
         return items.map { item ->
             val pid = item.detectedPageId?.trim()
@@ -204,12 +207,16 @@ object ReadingImageVerifier {
                 if (alreadyInDb || alreadyInBatch) {
                     item.copy(
                         status = PageCheckStatus.DUPLICATE,
-                        statusReason = if (alreadyInDb) "صفحة مكررة مسبقاً ($pid)" else "مكررة في نفس الرفع ($pid)"
+                        statusReason = if (alreadyInDb) {
+                            locCtx.getString(com.manara.studyorganizer.R.string.ocr_dup_db, pid)
+                        } else {
+                            locCtx.getString(com.manara.studyorganizer.R.string.ocr_dup_batch, pid)
+                        }
                     )
                 } else {
                     item.copy(
                         status = PageCheckStatus.NEW,
-                        statusReason = "صفحة جديدة ($pid)"
+                        statusReason = locCtx.getString(com.manara.studyorganizer.R.string.ocr_new_page, pid)
                     )
                 }
             }
@@ -225,7 +232,7 @@ object ReadingImageVerifier {
         items: List<ScannedImageItem>,
         db: StudyDatabaseHelper
     ): BatchVerificationSummary {
-        val evaluated = recomputeBatchStatuses(items, bookName, db)
+        val evaluated = recomputeBatchStatuses(context, items, bookName, db)
         val newPages = evaluated.filter { it.status == PageCheckStatus.NEW }.mapNotNull { it.detectedPageId }
         val dupCount = evaluated.count { it.status == PageCheckStatus.DUPLICATE }
         val unreadableCount = evaluated.count { it.status == PageCheckStatus.UNREADABLE }

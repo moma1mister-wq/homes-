@@ -6,7 +6,8 @@ data class UserProfile(
     val username: String = "طالب الأزهر",
     val isLoggedIn: Boolean = false,
     val section: Int = 1,
-    val darkTheme: Boolean = false
+    val darkTheme: Boolean = false,
+    val languageMode: String = "system" // "system" | "ar" | "en"
 )
 
 class LocalPrefs(context: Context) {
@@ -17,7 +18,8 @@ class LocalPrefs(context: Context) {
             username = prefs.getString("username", "طالب الأزهر") ?: "طالب الأزهر",
             isLoggedIn = prefs.getBoolean("is_logged_in", false),
             section = prefs.getInt("section", 1),
-            darkTheme = prefs.getBoolean("dark_theme", false)
+            darkTheme = prefs.getBoolean("dark_theme", false),
+            languageMode = prefs.getString("language_mode", "system") ?: "system"
         )
     }
 
@@ -27,6 +29,7 @@ class LocalPrefs(context: Context) {
             .putBoolean("is_logged_in", profile.isLoggedIn)
             .putInt("section", profile.section)
             .putBoolean("dark_theme", profile.darkTheme)
+            .putString("language_mode", profile.languageMode)
             .apply()
     }
 

@@ -51,15 +51,18 @@ object RingtoneRepository {
     }
 
     fun getEffectiveRingtones(context: Context, db: StudyDatabaseHelper): List<RingtoneConfig> {
+        val locCtx = com.manara.studyorganizer.utils.AppLocale.localizedContext(context)
         val discovered = discoverAudioAssets(context)
         val fallbackStudy = discovered.firstOrNull { it.matchedSectionKey == "schedule" }?.assetPath
             ?: discovered.firstOrNull()?.assetPath.orEmpty()
 
-        return defaultSections.map { (key, label) ->
+        return defaultSections.map { (key, fallbackLabel) ->
+            val label = com.manara.studyorganizer.utils.AppLocale.sectionLabel(locCtx, key)
+                .ifBlank { fallbackLabel }
             val savedPath = db.getSectionSetting("ringtone_override", key, "")
             val savedIsCustom = db.getSectionSetting("ringtone_custom", key, "0") == "1"
             if (savedPath.isNotBlank()) {
-                val name = if (savedIsCustom) "نغمة مخصصة" else savedPath.substringAfterLast('/')
+                val name = if (savedIsCustom) locCtx.getString(com.manara.studyorganizer.R.string.ringtones_custom) else savedPath.substringAfterLast('/')
                 RingtoneConfig(key, label, savedPath, name, savedIsCustom)
             } else {
                 val auto = discovered.firstOrNull { it.matchedSectionKey == key }

@@ -26,8 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.HelpOutline
@@ -58,6 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.manara.studyorganizer.R
+import com.manara.studyorganizer.utils.AppLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -239,7 +240,7 @@ fun WorkoutPlayerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("${program.name} • اليوم ${day.day}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    Text("${AppLocale.programName(context, program.name)} • ${stringResource(R.string.ex_day_num, day.day)}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                     Box(
                         modifier = Modifier.size(32.dp).clip(CircleShape).background(Rose500.copy(alpha = 0.14f)).clickable { onExit() },
                         contentAlignment = Alignment.Center
@@ -264,7 +265,7 @@ fun WorkoutPlayerScreen(
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("استعد", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Purple700)
+                    Text(stringResource(R.string.ex_get_ready), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Purple700)
                     if (firstEx != null) {
                         if (firstEx.use3d) {
                             Humanoid3DViewport(
@@ -289,7 +290,7 @@ fun WorkoutPlayerScreen(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                         modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) { Text("ابدأ الآن", color = White, fontWeight = FontWeight.Bold) }
+                    ) { Text(stringResource(R.string.ex_start_now), color = White, fontWeight = FontWeight.Bold) }
                 }
             }
 
@@ -336,7 +337,11 @@ fun WorkoutPlayerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("بطيء" to 0.65f, "عادي" to 1.0f, "سريع" to 1.45f).forEach { (lbl, sp) ->
+                            listOf(
+                                stringResource(R.string.ex_speed_slow) to 0.65f,
+                                stringResource(R.string.ex_speed_normal) to 1.0f,
+                                stringResource(R.string.ex_speed_fast) to 1.45f
+                            ).forEach { (lbl, sp) ->
                                 val sel = kotlin.math.abs(speedMultiplier - sp) < 0.12f
                                 Surface(
                                     shape = CircleShape,
@@ -359,7 +364,7 @@ fun WorkoutPlayerScreen(
                             ) {
                                 Icon(Icons.Rounded.HelpOutline, contentDescription = null, tint = Emerald600, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("كيف تؤدي التمرين", color = Emerald600, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ex_how_to), color = Emerald600, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -389,7 +394,7 @@ fun WorkoutPlayerScreen(
                                 }
                             ) {
                                 Text(
-                                    text = if (currentSlot.reps > 0) "$completedReps / ${currentSlot.reps}" else "$remainingSec ث",
+                                    text = if (currentSlot.reps > 0) "$completedReps / ${currentSlot.reps}" else stringResource(R.string.ex_sec_short, remainingSec),
                                     fontSize = 34.sp,
                                     fontWeight = FontWeight.Black,
                                     color = Purple700,
@@ -423,7 +428,12 @@ fun WorkoutPlayerScreen(
                         ) {
                             Icon(if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, contentDescription = null, tint = White)
                             Spacer(Modifier.width(4.dp))
-                            Text(if (isPaused) "استئناف" else "إيقاف مؤقت", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (isPaused) stringResource(R.string.home_resume) else stringResource(R.string.home_pause),
+                                color = White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
 
                         Button(
@@ -438,7 +448,7 @@ fun WorkoutPlayerScreen(
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Rose500),
                             contentPadding = PaddingValues(horizontal = 10.dp)
-                        ) { Text("إنهاء", color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text(stringResource(R.string.ex_end), color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -450,11 +460,11 @@ fun WorkoutPlayerScreen(
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("راحة", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Emerald600)
-                    Text("$restRemainingSec ث", fontSize = 48.sp, fontWeight = FontWeight.Black, color = Purple700)
+                    Text(stringResource(R.string.ex_rest), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Emerald600)
+                    Text(stringResource(R.string.ex_sec_short, restRemainingSec), fontSize = 48.sp, fontWeight = FontWeight.Black, color = Purple700)
 
                     if (nextEx != null) {
-                        Text("التالي: ${nextEx.name}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Purple600)
+                        Text(stringResource(R.string.ex_next, nextEx.name), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Purple600)
                         if (nextEx.use3d) {
                             Humanoid3DViewport(
                                 pose3d = nextEx.pose3d,
@@ -478,7 +488,7 @@ fun WorkoutPlayerScreen(
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Purple100),
                             modifier = Modifier.weight(1f).height(48.dp)
-                        ) { Text("+20 ث", color = Purple700, fontWeight = FontWeight.Bold) }
+                        ) { Text(stringResource(R.string.ex_add_20s), color = Purple700, fontWeight = FontWeight.Bold) }
 
                         Button(
                             onClick = {
@@ -488,7 +498,7 @@ fun WorkoutPlayerScreen(
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                             modifier = Modifier.weight(1f).height(48.dp)
-                        ) { Text("تخطي", color = White, fontWeight = FontWeight.Bold) }
+                        ) { Text(stringResource(R.string.ex_skip), color = White, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -510,19 +520,19 @@ fun WorkoutPlayerScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Emerald600, modifier = Modifier.size(56.dp))
-                            Text("ملخص التمرين", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(stringResource(R.string.ex_summary), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text("$completedExercisesCount", fontSize = 22.sp, fontWeight = FontWeight.Black, color = Purple700)
-                                    Text("التمارين", fontSize = 12.sp)
+                                    Text(stringResource(R.string.ex_stat_exercises), fontSize = 12.sp)
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text("${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}", fontSize = 22.sp, fontWeight = FontWeight.Black, color = Purple700)
-                                    Text("الوقت", fontSize = 12.sp)
+                                    Text(stringResource(R.string.ex_time_label), fontSize = 12.sp)
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text("$estCalories", fontSize = 22.sp, fontWeight = FontWeight.Black, color = Emerald600)
-                                    Text("سعرات", fontSize = 12.sp)
+                                    Text(stringResource(R.string.ex_stat_calories), fontSize = 12.sp)
                                 }
                             }
 
@@ -544,13 +554,13 @@ fun WorkoutPlayerScreen(
                                             timestampMs = System.currentTimeMillis()
                                         )
                                     )
-                                    onFinishAndEvaluate("${program.name} - اليوم ${day.day}")
+                                    onFinishAndEvaluate("${AppLocale.programName(context, program.name)} - ${context.getString(R.string.ex_day_num, day.day)}")
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                                 modifier = Modifier.fillMaxWidth().height(50.dp)
                             ) {
-                                Text("أنجزت", color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.eval_completed), color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -559,19 +569,27 @@ fun WorkoutPlayerScreen(
         }
     }
 
-    // "كيف تؤدي التمرين" Non-blocking Dialog
     if (showHowToDialog && currentExercise != null) {
         AlertDialog(
             onDismissRequest = { showHowToDialog = false },
             title = {
                 Column {
                     Text(currentExercise.name, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                    Text("${currentExercise.bodyPart} • ${currentExercise.target}", color = Emerald600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${AppLocale.exercisePartLabel(context, currentExercise.bodyPart)} • ${AppLocale.exercisePartLabel(context, currentExercise.target)}",
+                        color = Emerald600,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("ضبط دقيق للسرعة: ${String.format("%.2fx", speedMultiplier)}", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.ex_speed_fine, String.format(Locale.US, "%.2fx", speedMultiplier)),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                     Slider(
                         value = speedMultiplier,
                         onValueChange = { speedMultiplier = it },
@@ -584,7 +602,7 @@ fun WorkoutPlayerScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showHowToDialog = false }) { Text("إغلاق") } }
+            confirmButton = { TextButton(onClick = { showHowToDialog = false }) { Text(stringResource(R.string.action_close)) } }
         )
     }
 }

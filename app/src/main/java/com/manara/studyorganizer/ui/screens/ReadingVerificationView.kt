@@ -58,11 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.alarm.AlarmScheduler
 import com.manara.studyorganizer.data.BookEntry
 import com.manara.studyorganizer.data.ReadingPlan
@@ -78,6 +80,7 @@ import com.manara.studyorganizer.ui.theme.Purple600
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.Rose500
 import com.manara.studyorganizer.ui.theme.White
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.utils.TimeFormat12h
 import kotlinx.coroutines.launch
 import java.io.File
@@ -94,6 +97,7 @@ fun ReadingPlanTab(
     onStartVerifyForPlan: (ReadingPlan) -> Unit
 ) {
     val context = LocalContext.current
+    val isArabic = AppLocale.resolveIsArabic(context)
     var plans by remember { mutableStateOf(db.getReadingPlans()) }
     var showDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<ReadingPlan?>(null) }
@@ -116,11 +120,17 @@ fun ReadingPlanTab(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, tint = White)
                     Spacer(Modifier.width(6.dp))
-                    Text("إضافة خطة قراءة", color = White, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.reading_add_plan), color = White, fontWeight = FontWeight.Bold)
                 }
             }
 
             items(plans, key = { it.id }) { plan ->
+                val recLabel = if (plan.recurrenceDays == "يومي" || plan.recurrenceDays.isBlank()) {
+                    AppLocale.frequencyName(context, "يومي")
+                } else {
+                    plan.recurrenceDays.split(",").filter { it.isNotBlank() }
+                        .joinToString(", ") { AppLocale.dayName(context, it.trim()) }
+                }
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -136,7 +146,12 @@ fun ReadingPlanTab(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(plan.bookName, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                                 Text(
-                                    text = "${plan.dailyPages} صفحة • ${TimeFormat12h.format(plan.hour24, plan.minute)} • ${plan.recurrenceDays}",
+                                    text = stringResource(
+                                        R.string.reading_plan_meta,
+                                        plan.dailyPages,
+                                        TimeFormat12h.format(plan.hour24, plan.minute, isArabic),
+                                        recLabel
+                                    ),
                                     fontSize = 12.sp,
                                     color = Purple600,
                                     fontWeight = FontWeight.SemiBold
@@ -163,7 +178,7 @@ fun ReadingPlanTab(
                                 colors = ButtonDefaults.buttonColors(containerColor = Purple700),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) {
-                                Text("تحقق الآن", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.reading_verify_now), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(
@@ -211,7 +226,10 @@ private fun ReadingPlanEditorDialog(
     onDismiss: () -> Unit,
     onSave: (ReadingPlan) -> Unit
 ) {
-    var bookName by remember { mutableStateOf(initial?.bookName ?: catalogBooks.firstOrNull()?.title ?: "كتاب القراءة") }
+    val context = LocalContext.current
+    val isArabic = AppLocale.resolveIsArabic(context)
+    val defaultBookName = stringResource(R.string.reading_default_book)
+    var bookName by remember { mutableStateOf(initial?.bookName ?: catalogBooks.firstOrNull()?.title ?: defaultBookName) }
     var dailyPages by remember { mutableIntStateOf(initial?.dailyPages ?: 5) }
     val initTime = TimeFormat12h.from24Hour(initial?.hour24 ?: 20)
     var hour12 by remember { mutableIntStateOf(initTime.first) }
@@ -227,7 +245,12 @@ private fun ReadingPlanEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "خطة قراءة جديدة" else "تعديل خطة القراءة", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                stringResource(if (initial == null) R.string.reading_plan_new else R.string.reading_plan_edit),
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -236,7 +259,7 @@ private fun ReadingPlanEditorDialog(
                 OutlinedTextField(
                     value = bookName,
                     onValueChange = { bookName = it },
-                    label = { Text("اسم الكتاب") },
+                    label = { Text(stringResource(R.string.reading_book_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -253,7 +276,7 @@ private fun ReadingPlanEditorDialog(
                 }
 
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("الصفحات اليومية: $dailyPages", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(stringResource(R.string.reading_daily_pages, dailyPages), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { dailyPages = (dailyPages - 1).coerceAtLeast(1) }) {
                             Text("-", color = Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
@@ -264,32 +287,33 @@ private fun ReadingPlanEditorDialog(
                     }
                 }
 
+                val fmtTime = "${hour12.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')} ${TimeFormat12h.periodLabel(isPm, isArabic)}"
                 Text(
-                    "وقت القراءة: ${hour12.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')} ${if (isPm) "م" else "ص"}",
+                    stringResource(R.string.reading_time_label, fmtTime),
                     fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Purple700
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { hour12 = if (hour12 >= 12) 1 else hour12 + 1 }) {
-                        Text("+ ساعة", fontSize = 11.sp, color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        Text(stringResource(R.string.time_plus_hour), fontSize = 11.sp, color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                     Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { minute = (minute + 10) % 60 }) {
-                        Text("+10 د", fontSize = 11.sp, color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        Text(stringResource(R.string.time_plus_10m), fontSize = 11.sp, color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                     Surface(shape = CircleShape, color = if (!isPm) Emerald600 else Purple100, modifier = Modifier.clickable { isPm = false }) {
-                        Text("ص", fontSize = 11.sp, color = if (!isPm) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        Text(TimeFormat12h.periodLabel(false, isArabic), fontSize = 11.sp, color = if (!isPm) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                     Surface(shape = CircleShape, color = if (isPm) Emerald600 else Purple100, modifier = Modifier.clickable { isPm = true }) {
-                        Text("م", fontSize = 11.sp, color = if (isPm) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                        Text(TimeFormat12h.periodLabel(true, isArabic), fontSize = 11.sp, color = if (isPm) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                     }
                 }
 
-                Text("التكرار", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(stringResource(R.string.reading_recurrence), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(shape = CircleShape, color = if (isDaily) Purple700 else Purple100, modifier = Modifier.clickable { isDaily = true }) {
-                        Text("يومي", color = if (isDaily) White else Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Text(stringResource(R.string.freq_daily), color = if (isDaily) White else Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
                     Surface(shape = CircleShape, color = if (!isDaily) Purple700 else Purple100, modifier = Modifier.clickable { isDaily = false }) {
-                        Text("أيام محددة", color = if (!isDaily) White else Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        Text(stringResource(R.string.reading_specific_days), color = if (!isDaily) White else Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                     }
                 }
 
@@ -304,7 +328,7 @@ private fun ReadingPlanEditorDialog(
                                     selectedDays = if (sel && selectedDays.size > 1) selectedDays - d else selectedDays + d
                                 }
                             ) {
-                                Text(d, color = if (sel) White else Purple700, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                                Text(AppLocale.dayName(context, d), color = if (sel) White else Purple700, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                             }
                         }
                     }
@@ -332,9 +356,9 @@ private fun ReadingPlanEditorDialog(
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Emerald600)
-            ) { Text("حفظ", color = White, fontWeight = FontWeight.Bold) }
+            ) { Text(stringResource(R.string.action_save), color = White, fontWeight = FontWeight.Bold) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
 
@@ -357,7 +381,7 @@ fun ReadingVerificationTab(
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
     val plan = selectedPlan
-    val bookName = plan?.bookName ?: "كتاب القراءة"
+    val bookName = plan?.bookName ?: stringResource(R.string.reading_default_book)
     val requiredPages = plan?.dailyPages ?: 5
 
     fun processUris(uris: List<Uri>, replaceAt: Int? = null) {
@@ -368,12 +392,12 @@ fun ReadingVerificationTab(
             if (replaceAt != null && replaceAt in scannedItems.indices) {
                 val analyzed = ReadingImageVerifier.analyzeImageOffline(context, uris.first(), bookName)
                 val updated = scannedItems.toMutableList().apply { set(replaceAt, analyzed) }
-                scannedItems = ReadingImageVerifier.recomputeBatchStatuses(updated, bookName, db)
+                scannedItems = ReadingImageVerifier.recomputeBatchStatuses(context, updated, bookName, db)
             } else {
                 val roomLeft = (ReadingImageVerifier.MAX_IMAGES_PER_BATCH - scannedItems.size).coerceAtLeast(0)
                 val toProcess = uris.take(roomLeft)
                 val analyzedList = toProcess.map { ReadingImageVerifier.analyzeImageOffline(context, it, bookName) }
-                scannedItems = ReadingImageVerifier.recomputeBatchStatuses(scannedItems + analyzedList, bookName, db)
+                scannedItems = ReadingImageVerifier.recomputeBatchStatuses(context, scannedItems + analyzedList, bookName, db)
             }
             isScanning = false
         }
@@ -435,11 +459,11 @@ fun ReadingVerificationTab(
                             color = if (sel) Purple700 else MaterialTheme.colorScheme.surface,
                             modifier = Modifier.clickable {
                                 selectedPlan = p
-                                scannedItems = ReadingImageVerifier.recomputeBatchStatuses(scannedItems, p.bookName, db)
+                                scannedItems = ReadingImageVerifier.recomputeBatchStatuses(context, scannedItems, p.bookName, db)
                             }
                         ) {
                             Text(
-                                "${p.bookName} (${p.dailyPages} ص)",
+                                "${p.bookName} (${stringResource(R.string.books_short_page, p.dailyPages)})",
                                 color = if (sel) White else MaterialTheme.colorScheme.onSurface,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -454,8 +478,8 @@ fun ReadingVerificationTab(
         item {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("التحقق من: $bookName", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                    Text("المطلوب: $requiredPages صفحات • المرفوع: ${scannedItems.size} / 20", fontSize = 12.sp, color = Purple600, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.reading_verify_title, bookName), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text(stringResource(R.string.reading_verify_req, requiredPages, scannedItems.size), fontSize = 12.sp, color = Purple600, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
@@ -469,7 +493,7 @@ fun ReadingVerificationTab(
                         ) {
                             Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = White, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("المعرض", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.reading_gallery), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Button(
                             onClick = { launchCamera(null) },
@@ -480,13 +504,13 @@ fun ReadingVerificationTab(
                         ) {
                             Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = White, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("الكاميرا", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.reading_camera), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     if (isScanning) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text("جاري قراءة أرقام الصفحات...", fontSize = 12.sp)
+                            Text(stringResource(R.string.reading_scanning), fontSize = 12.sp)
                         }
                     }
                 }
@@ -508,7 +532,7 @@ fun ReadingVerificationTab(
             Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Text("صورة ${idx + 1}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(stringResource(R.string.reading_image_num, idx + 1), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Surface(shape = CircleShape, color = badgeBg) {
                             Text(item.statusReason, color = badgeFg, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                         }
@@ -517,10 +541,10 @@ fun ReadingVerificationTab(
                     if (item.status == PageCheckStatus.UNREADABLE) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { launchCamera(idx) }) {
-                                Text("إعادة تصوير", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                Text(stringResource(R.string.reading_retake), color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                             }
                             Surface(shape = CircleShape, color = Emerald100, modifier = Modifier.clickable { manualEntryIndex = idx }) {
-                                Text("إدخال رقم الصفحة يدوياً", color = Emerald600, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                Text(stringResource(R.string.reading_manual_entry), color = Emerald600, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                             }
                         }
                     }
@@ -545,7 +569,7 @@ fun ReadingVerificationTab(
                     colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                     modifier = Modifier.fillMaxWidth().height(50.dp)
                 ) {
-                    Text("اعتماد النتيجة ومسح الصور المؤقتة", color = White, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.reading_confirm_wipe), color = White, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -560,14 +584,14 @@ fun ReadingVerificationTab(
                 ) {
                     Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = res.statusText,
+                            text = AppLocale.statusLabel(context, res.statusText),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (achieved) Emerald600 else Rose500
                         )
-                        Text("الصفحات الجديدة: ${res.newCount} / ${res.requiredPages}", fontWeight = FontWeight.Bold)
-                        Text("المكررة: ${res.duplicateCount}", fontWeight = FontWeight.SemiBold)
-                        Text("غير المقروءة: ${res.unreadableCount}", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.reading_summary_new, res.newCount, res.requiredPages), fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.reading_summary_dup, res.duplicateCount), fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.reading_summary_unread, res.unreadableCount), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -579,12 +603,12 @@ fun ReadingVerificationTab(
         var manualPage by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { manualEntryIndex = null },
-            title = { Text("إدخال رقم أو اسم الصفحة", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.reading_manual_title), fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = manualPage,
                     onValueChange = { manualPage = it },
-                    label = { Text("رقم الصفحة أو اسمها") },
+                    label = { Text(stringResource(R.string.reading_manual_field)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -597,22 +621,23 @@ fun ReadingVerificationTab(
                             updated[mIdx] = updated[mIdx].copy(
                                 detectedPageId = manualPage.trim(),
                                 isManualOverride = true,
-                                statusReason = "إدخال يدوي: ${manualPage.trim()}"
+                                statusReason = context.getString(R.string.reading_manual_reason, manualPage.trim())
                             )
-                            scannedItems = ReadingImageVerifier.recomputeBatchStatuses(updated, bookName, db)
+                            scannedItems = ReadingImageVerifier.recomputeBatchStatuses(context, updated, bookName, db)
                         }
                         manualEntryIndex = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Emerald600)
-                ) { Text("حفظ", color = White) }
+                ) { Text(stringResource(R.string.action_save), color = White) }
             },
-            dismissButton = { TextButton(onClick = { manualEntryIndex = null }) { Text("إلغاء") } }
+            dismissButton = { TextButton(onClick = { manualEntryIndex = null }) { Text(stringResource(R.string.action_cancel)) } }
         )
     }
 }
 
 @Composable
 fun ReadingLogTab(db: StudyDatabaseHelper) {
+    val context = LocalContext.current
     val logs = remember { db.getReadingDailyLogs() }
     val stats = remember { db.getReadingStats() }
 
@@ -624,9 +649,9 @@ fun ReadingLogTab(db: StudyDatabaseHelper) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(
-                    "أيام متتالية" to "${stats.streakDays}",
-                    "نسبة الإنجاز" to "${stats.achievementRatePercent}%",
-                    "الأكثر قراءة" to stats.mostReadBook
+                    stringResource(R.string.reading_stat_streak) to "${stats.streakDays}",
+                    stringResource(R.string.reading_stat_rate) to "${stats.achievementRatePercent}%",
+                    stringResource(R.string.reading_stat_top_book) to stats.mostReadBook
                 ).forEach { (lbl, valTxt) ->
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -653,11 +678,15 @@ fun ReadingLogTab(db: StudyDatabaseHelper) {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(log.bookName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        Text("${log.dateStr} • ${log.newPagesCount}/${log.requiredPages} صفحة", fontSize = 11.sp, color = Purple600)
+                        Text(
+                            stringResource(R.string.reading_log_meta, log.dateStr, log.newPagesCount, log.requiredPages),
+                            fontSize = 11.sp,
+                            color = Purple600
+                        )
                     }
                     Surface(shape = CircleShape, color = if (ok) Emerald100 else Rose500.copy(alpha = 0.15f)) {
                         Text(
-                            log.status,
+                            AppLocale.statusLabel(context, log.status),
                             color = if (ok) Emerald600 else Rose500,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,

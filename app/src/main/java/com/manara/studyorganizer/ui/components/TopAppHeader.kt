@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,7 +77,7 @@ fun TopAppHeader(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "تطبيق تنظيم دراسي",
+                        text = stringResource(com.manara.studyorganizer.R.string.app_name),
                         color = White,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -100,7 +101,7 @@ fun TopAppHeader(
                     modifier = Modifier.clickable { onToggleSection() }
                 ) {
                     Text(
-                        text = "سكشن $section",
+                        text = stringResource(com.manara.studyorganizer.R.string.section_badge, section),
                         color = Emerald400,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,

@@ -4,18 +4,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.data.NotificationLogEntry
 import com.manara.studyorganizer.data.StudyDatabaseHelper
+import com.manara.studyorganizer.utils.AppLocale
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val locCtx = AppLocale.localizedContext(context)
         val eventKey = intent.getStringExtra("event_key") ?: return
         val title = intent.getStringExtra("title")?.trim().orEmpty().ifEmpty { return }
         val targetTab = intent.getStringExtra("target_tab") ?: "home"
         val soundPath = intent.getStringExtra("sound_path").orEmpty()
         val subject = intent.getStringExtra("subject")
         val planId = intent.getStringExtra("plan_id")
-        val reason = intent.getStringExtra("reason") ?: "موعد مجدول"
+        val reason = intent.getStringExtra("reason") ?: locCtx.getString(R.string.notif_default_reason)
 
         val db = StudyDatabaseHelper(context)
         if (eventKey.startsWith("exercise_missed_")) {
@@ -31,7 +34,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     targetTab = targetTab,
                     soundPath = soundPath,
                     status = "منع التكرار",
-                    reason = "تم إطلاق هذا الحدث مسبقاً",
+                    reason = locCtx.getString(R.string.log_reason_dup_blocked),
                     timestampMs = System.currentTimeMillis()
                 )
             )
@@ -48,7 +51,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     targetTab = targetTab,
                     soundPath = "",
                     status = "فتح مباشر داخل التطبيق",
-                    reason = "المستخدم داخل التطبيق وقت التحقق",
+                    reason = locCtx.getString(R.string.log_reason_opened_in_app),
                     timestampMs = System.currentTimeMillis()
                 )
             )

@@ -1,21 +1,37 @@
 package com.manara.studyorganizer.utils
 
+import java.util.Locale
+
 object TimeFormat12h {
     /**
-     * Converts 24-hour (0..23) and minute (0..59) to 12-hour string with ص/م.
-     * 00:00 -> "12:00 ص", 12:00 -> "12:00 م".
+     * Converts 24-hour (0..23) and minute (0..59) to localized 12-hour string.
+     * Arabic: ص / م (e.g. 08:00 ص), English: AM / PM (e.g. 08:00 AM).
      */
-    fun format(hour24: Int, minute: Int): String {
+    fun format(
+        hour24: Int,
+        minute: Int,
+        isArabic: Boolean = Locale.getDefault().language.lowercase(Locale.US) == "ar"
+    ): String {
         val hNorm = ((hour24 % 24) + 24) % 24
         val mNorm = ((minute % 60) + 60) % 60
-        val period = if (hNorm >= 12) "م" else "ص"
+        val period = periodLabel(hNorm >= 12, isArabic)
         val h12 = if (hNorm % 12 == 0) 12 else hNorm % 12
-        return "${h12.toString().padStart(2, '0')}:${mNorm.toString().padStart(2, '0')} $period"
+        return String.format(Locale.US, "%02d:%02d %s", h12, mNorm, period)
     }
 
-    fun formatTotalMinutes(totalMinutes: Int): String {
+    fun periodLabel(
+        isPm: Boolean,
+        isArabic: Boolean = Locale.getDefault().language.lowercase(Locale.US) == "ar"
+    ): String {
+        return if (isArabic) (if (isPm) "م" else "ص") else (if (isPm) "PM" else "AM")
+    }
+
+    fun formatTotalMinutes(
+        totalMinutes: Int,
+        isArabic: Boolean = Locale.getDefault().language.lowercase(Locale.US) == "ar"
+    ): String {
         val wrapped = ((totalMinutes % 1440) + 1440) % 1440
-        return format(wrapped / 60, wrapped % 60)
+        return format(wrapped / 60, wrapped % 60, isArabic)
     }
 
     fun to24Hour(hour12: Int, isPm: Boolean): Int {

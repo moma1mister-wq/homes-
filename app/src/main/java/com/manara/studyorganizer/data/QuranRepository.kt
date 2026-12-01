@@ -2,6 +2,8 @@ package com.manara.studyorganizer.data
 
 import android.content.Context
 import android.util.LruCache
+import com.manara.studyorganizer.R
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.utils.ArabicNormalizer
 import org.json.JSONObject
 
@@ -208,24 +210,28 @@ object QuranRepository {
     }
 
     fun search(context: Context, meta: QuranMetaBundle, rawQuery: String): List<QuranSearchResult> {
+        val locCtx = AppLocale.localizedContext(context)
+        val isAr = AppLocale.resolveIsArabic(locCtx)
         val q = rawQuery.trim()
         if (q.isEmpty()) return emptyList()
 
-        // 1. Page number (e.g. "312" or "ص 312" or "صفحة 312")
-        val pageMatch = Regex("^(?:صفحة|ص|page)?\\s*(\\d{1,3})$", RegexOption.IGNORE_CASE).matchEntire(q)
+        // 1. Page number (e.g. "312" or "ص 312" or "صفحة 312" or "page 312")
+        val pageMatch = Regex("^(?:صفحة|ص|page|p\\.? )\\s*(\\d{1,3})$|^(?:صفحة|ص|page)?\\s*(\\d{1,3})$", RegexOption.IGNORE_CASE).matchEntire(q)
         if (pageMatch != null) {
-            val n = pageMatch.groupValues[1].toIntOrNull()
+            val n = (pageMatch.groupValues[1].ifEmpty { pageMatch.groupValues[2] }).toIntOrNull()
             if (n != null && n in 1..604) {
                 val pData = getPageData(context, n)
                 val firstTok = pData.lines.values.firstOrNull()?.words?.firstOrNull()
                 val sName = meta.surahs.firstOrNull { it.id == (firstTok?.surah ?: pData.primarySurahId) }?.name.orEmpty()
                 val linePreview = pData.lines.values.firstOrNull()?.words?.joinToString(" ") { it.text }.orEmpty()
+                val pageBadge = locCtx.getString(R.string.quran_page_badge, n)
+                val prefix = if (isAr) "$pageBadge • سورة $sName — $linePreview" else "$pageBadge • Surah $sName — $linePreview"
                 return listOf(
                     QuranSearchResult(
                         surah = firstTok?.surah ?: pData.primarySurahId,
                         ayah = firstTok?.ayah ?: 1,
                         page = n,
-                        text = "صفحة $n • سورة $sName — $linePreview"
+                        text = prefix
                     )
                 )
             }
@@ -238,8 +244,10 @@ object QuranRepository {
             val jm = meta.juzs.firstOrNull { it.id == n }
             if (jm != null) {
                 val sName = meta.surahs.firstOrNull { it.id == jm.surah }?.name.orEmpty()
+                val juzLbl = locCtx.getString(R.string.quran_juz_item, jm.id)
+                val label = if (isAr) "$juzLbl • سورة $sName (${jm.surah}:${jm.ayah})" else "$juzLbl • Surah $sName (${jm.surah}:${jm.ayah})"
                 return listOf(
-                    QuranSearchResult(jm.surah, jm.ayah, jm.page, "الجزء ${jm.id} • سورة $sName (${jm.surah}:${jm.ayah})")
+                    QuranSearchResult(jm.surah, jm.ayah, jm.page, label)
                 )
             }
         }
@@ -251,8 +259,10 @@ object QuranRepository {
             val hm = meta.hizbs.firstOrNull { it.id == n }
             if (hm != null) {
                 val sName = meta.surahs.firstOrNull { it.id == hm.surah }?.name.orEmpty()
+                val hizbLbl = locCtx.getString(R.string.quran_hizb_item, hm.id)
+                val label = if (isAr) "$hizbLbl • سورة $sName (${hm.surah}:${hm.ayah})" else "$hizbLbl • Surah $sName (${hm.surah}:${hm.ayah})"
                 return listOf(
-                    QuranSearchResult(hm.surah, hm.ayah, hm.page, "الحزب ${hm.id} • سورة $sName (${hm.surah}:${hm.ayah})")
+                    QuranSearchResult(hm.surah, hm.ayah, hm.page, label)
                 )
             }
         }
@@ -269,19 +279,26 @@ object QuranRepository {
             }
         }
 
-        // 5. Surah name + word search (loads full verses lazily only when text search is performed)
+        // 5. Bilingual Surah name (AR/EN) + word search
         val nq = ArabicNormalizer.normalize(q)
-        val surahHits = meta.surahs.filter { it.norm.contains(nq) }
-        val surahResults = if (nq.length >= 2) {
+        val surahHits = meta.surahs.filter {
+            AppLocale.matchesBilingual(q, it.name, AppLocale.surahSearchAliases(it.id), AppLocale.surahTypeLabel(locCtx, it.type))
+        }
+        val surahResults = if (q.length >= 2) {
             surahHits.map { s ->
-                QuranSearchResult(s.id, 1, s.startPage, "بداية سورة ${s.name} (${s.type} • ${s.count} آية)")
+                val tLabel = AppLocale.surahTypeLabel(locCtx, s.type)
+                val desc = if (isAr) "بداية سورة ${s.name} ($tLabel • ${s.count} آية)"
+                else "Start of Surah ${s.name} ($tLabel • ${s.count} Ayahs)"
+                QuranSearchResult(s.id, 1, s.startPage, desc)
             }
         } else emptyList()
 
         val all = loadAllVersesLazy(context)
-        val wordResults = all.filter { it.norm.contains(nq) }
-            .take(120)
-            .map { QuranSearchResult(it.surah, it.ayah, it.page, it.text) }
+        val wordResults = if (nq.isNotEmpty()) {
+            all.filter { it.norm.contains(nq) }
+                .take(120)
+                .map { QuranSearchResult(it.surah, it.ayah, it.page, it.text) }
+        } else emptyList()
 
         return (surahResults + wordResults).distinctBy { it.page * 100000 + it.surah * 1000 + it.ayah }.take(150)
     }

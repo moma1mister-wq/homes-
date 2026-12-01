@@ -43,6 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.manara.studyorganizer.R
+import com.manara.studyorganizer.utils.AppLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,14 +94,15 @@ fun HomeScreen(
             isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
         )
     }
-    var prayerData by remember {
-        mutableStateOf(EgyptianPrayerEngine.calculate(Calendar.getInstance(), coords.first, coords.second, adj))
+    val isArabic = AppLocale.resolveIsArabic(context)
+    var prayerData by remember(isArabic) {
+        mutableStateOf(EgyptianPrayerEngine.calculate(Calendar.getInstance(), coords.first, coords.second, adj, isArabic = isArabic))
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isArabic) {
         while (true) {
+            prayerData = EgyptianPrayerEngine.calculate(Calendar.getInstance(), coords.first, coords.second, adj, isArabic = isArabic)
             delay(30_000L)
-            prayerData = EgyptianPrayerEngine.calculate(Calendar.getInstance(), coords.first, coords.second, adj)
         }
     }
 
@@ -111,7 +115,7 @@ fun HomeScreen(
                 val studySound = RingtoneRepository.getSoundForSection(context, db, "schedule")
                 NativeAudioPlayer.play(context, studySound, loop = true, asAlarm = true)
                 AlarmStateHolder.setActive(
-                    ActiveAlarmUi("مذاكرة $selectedSubject", "home", studySound, selectedSubject)
+                    ActiveAlarmUi(context.getString(R.string.study_alarm_title, selectedSubject), "home", studySound, selectedSubject)
                 )
                 onCompleteStudy(selectedSubject)
                 timerSeconds = 25 * 60
@@ -167,13 +171,25 @@ fun HomeScreen(
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
-                                Text("الصلاة القادمة", color = Emerald600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text("صلاة ${prayerData.nextPrayer.name}", color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(stringResource(R.string.home_next_prayer), color = Emerald600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    stringResource(
+                                        R.string.home_prayer_label,
+                                        AppLocale.prayerName(context, prayerData.nextPrayer.key, prayerData.nextPrayer.name)
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
                             }
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(prayerData.nextPrayer.formatted12h, color = Purple700, fontSize = 19.sp, fontWeight = FontWeight.Black)
-                            Text("متبقي ${EgyptianPrayerEngine.formatCountdown(prayerData.minutesRemaining)}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                stringResource(R.string.home_remaining, EgyptianPrayerEngine.formatCountdown(prayerData.minutesRemaining, context)),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
 
@@ -226,16 +242,26 @@ fun HomeScreen(
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
-                                Text("جدول اليوم ($todayName)", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                Text("سكشن $section • ${todayClasses.size} حصص", color = Purple600, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    stringResource(R.string.home_today_schedule, AppLocale.dayName(context, todayName)),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    stringResource(R.string.home_classes_count, section, todayClasses.size),
+                                    color = Purple600,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
-                        Text("الجدول", color = Emerald600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.nav_schedule), color = Emerald600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
                     if (todayClasses.isEmpty()) {
-                        Text("لا توجد محاضرات اليوم", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.home_no_classes), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             todayClasses.take(4).forEach { cls ->
@@ -251,10 +277,14 @@ fun HomeScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(cls.title, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                            Text("${cls.location} • ${cls.type}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                "${AppLocale.locationLabel(context, cls.location)} • ${AppLocale.scheduleType(context, cls.type)}",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                         Text(
-                                            text = "${TimeFormat12h.format(cls.startHour24, cls.startMinute)} - ${TimeFormat12h.format(cls.endHour24, cls.endMinute)}",
+                                            text = "${TimeFormat12h.format(cls.startHour24, cls.startMinute, isArabic)} - ${TimeFormat12h.format(cls.endHour24, cls.endMinute, isArabic)}",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Purple700
@@ -289,7 +319,7 @@ fun HomeScreen(
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
-                            Text("المذاكرة الحالية", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.home_current_study), color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                             Text(selectedSubject, color = Purple600, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -323,7 +353,7 @@ fun HomeScreen(
                         ) {
                             Icon(if (isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null, tint = White)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (isRunning) "إيقاف مؤقت" else "بدء", color = White, fontWeight = FontWeight.Bold)
+                            Text(if (isRunning) stringResource(R.string.home_pause) else stringResource(R.string.action_start), color = White, fontWeight = FontWeight.Bold)
                         }
 
                         Button(
@@ -336,7 +366,7 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Purple700)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("إعادة", color = Purple700, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_reset), color = Purple700, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

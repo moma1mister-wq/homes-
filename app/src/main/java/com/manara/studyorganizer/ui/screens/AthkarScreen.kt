@@ -73,10 +73,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.manara.studyorganizer.R
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.data.AthkarEntry
 import com.manara.studyorganizer.data.AthkarRepository
 import com.manara.studyorganizer.data.AthkarSectionInfo
@@ -254,6 +257,8 @@ private fun AthkarDirectoryView(
     onOpenSection: (String) -> Unit,
     onStartSession: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val isArabic = AppLocale.resolveIsArabic(context)
     var searchQuery by remember { mutableStateOf("") }
 
     val lat = remember { db.getSectionSetting("prayers", "lat", "30.0444").toDoubleOrNull() ?: 30.0444 }
@@ -268,8 +273,8 @@ private fun AthkarDirectoryView(
             isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
         )
     }
-    val prayerData = remember(lat, lng, adj) {
-        EgyptianPrayerEngine.calculate(Calendar.getInstance(), lat, lng, adj)
+    val prayerData = remember(lat, lng, adj, isArabic) {
+        EgyptianPrayerEngine.calculate(Calendar.getInstance(), lat, lng, adj, isArabic = isArabic)
     }
     val fajrMin = prayerData.slots.first { it.key == "fajr" }.minutesFromMidnight
     val sunriseMin = prayerData.sunriseMinutes
@@ -280,12 +285,16 @@ private fun AthkarDirectoryView(
     val morningState = remember(today, refreshTick) { db.getAthkarSessionState("morning", today) }
     val eveningState = remember(today, refreshTick) { db.getAthkarSessionState("evening", today) }
 
-    val searchResults = remember(searchQuery, allItems) {
+    val searchResults = remember(searchQuery, allItems, isArabic) {
         if (searchQuery.isBlank()) emptyList()
         else allItems.filter { item ->
-            ArabicNormalizer.matches(item.text, searchQuery) ||
-                ArabicNormalizer.matches(item.title, searchQuery) ||
-                ArabicNormalizer.matches(item.categoryAr, searchQuery)
+            AppLocale.matchesBilingual(
+                searchQuery,
+                item.text,
+                item.title,
+                item.categoryAr,
+                AppLocale.athkarSectionTitle(context, item.sectionKey, item.categoryAr)
+            )
         }
     }
 
@@ -317,8 +326,8 @@ private fun AthkarDirectoryView(
                                 Icon(Icons.Rounded.Spa, contentDescription = null, tint = Purple700, modifier = Modifier.size(20.dp))
                             }
                             Column {
-                                Text("الأذكار", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("${sections.size} قسماً • ${allItems.size} ذكراً", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.athkar_title), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(stringResource(R.string.athkar_header_meta, sections.size, allItems.size), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
@@ -337,7 +346,7 @@ private fun AthkarDirectoryView(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("ابحث بنص الذكر أو القسم...", fontSize = 13.sp) },
+                        placeholder = { Text(stringResource(R.string.athkar_search_hint), fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Purple600) },
                         singleLine = true,
                         shape = CircleShape,
@@ -350,7 +359,7 @@ private fun AthkarDirectoryView(
         if (searchQuery.isNotBlank()) {
             item {
                 Text(
-                    "نتائج البحث (${searchResults.size})",
+                    stringResource(R.string.athkar_search_results, searchResults.size),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -374,15 +383,15 @@ private fun AthkarDirectoryView(
                     } ?: asrMin
 
                     WindowQuickCard(
-                        title = "أذكار الصباح",
-                        windowText = "${TimeFormat12h.formatTotalMinutes(mStartMin)} - ${TimeFormat12h.formatTotalMinutes(sunriseMin)}",
+                        title = stringResource(R.string.athkar_morning),
+                        windowText = "${TimeFormat12h.formatTotalMinutes(mStartMin, isArabic)} - ${TimeFormat12h.formatTotalMinutes(sunriseMin, isArabic)}",
                         state = morningState,
                         modifier = Modifier.weight(1f),
                         onClick = { onStartSession("morning") }
                     )
                     WindowQuickCard(
-                        title = "أذكار المساء",
-                        windowText = "${TimeFormat12h.formatTotalMinutes(eStartMin)} - ${TimeFormat12h.formatTotalMinutes(maghribMin)}",
+                        title = stringResource(R.string.athkar_evening),
+                        windowText = "${TimeFormat12h.formatTotalMinutes(eStartMin, isArabic)} - ${TimeFormat12h.formatTotalMinutes(maghribMin, isArabic)}",
                         state = eveningState,
                         modifier = Modifier.weight(1f),
                         onClick = { onStartSession("evening") }
@@ -425,12 +434,12 @@ private fun AthkarDirectoryView(
                                     Text("${index + 1}", color = Purple700, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                                 }
                                 Column {
-                                    Text(sec.titleAr, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text(AppLocale.athkarSectionTitle(context, sec.sectionKey, sec.titleAr), fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                                     val timeInfo = if (secSchedule != null && secSchedule.enabled) {
-                                        " • تنبيه ${TimeFormat12h.format(secSchedule.hour24, secSchedule.minute)}"
+                                        stringResource(R.string.athkar_alert_suffix, TimeFormat12h.format(secSchedule.hour24, secSchedule.minute, isArabic))
                                     } else ""
                                     Text(
-                                        "${sec.itemsCount} ذكر$timeInfo",
+                                        stringResource(R.string.athkar_items_unit, sec.itemsCount, timeInfo),
                                         fontSize = 12.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = FontWeight.SemiBold
@@ -457,7 +466,7 @@ private fun AthkarDirectoryView(
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp), tint = White)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("ابدأ الصباح", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.athkar_start_morning), color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                                 Button(
                                     onClick = { onStartSession("evening") },
@@ -468,14 +477,14 @@ private fun AthkarDirectoryView(
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp), tint = White)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("ابدأ المساء", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.athkar_start_evening), color = White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                                 OutlinedButton(
                                     onClick = { onOpenSection(sec.sectionKey) },
                                     shape = CircleShape,
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                                 ) {
-                                    Text("تصفح", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.athkar_browse), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         } else {
@@ -492,14 +501,14 @@ private fun AthkarDirectoryView(
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp), tint = White)
                                     Spacer(Modifier.width(4.dp))
-                                    Text("ابدأ الأذكار", color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.athkar_start_session), color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
                                     onClick = { onOpenSection(sec.sectionKey) },
                                     shape = CircleShape,
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                                 ) {
-                                    Text("عرض الأذكار", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.athkar_view_azkar), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -543,7 +552,9 @@ private fun WindowQuickCard(
             Text(windowText, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
             Surface(shape = CircleShape, color = if (state?.status == "منجز") Emerald600 else Purple700) {
                 Text(
-                    text = if (state?.status == "جارية" && state.currentIndex > 0) "استكمال (${state.currentIndex + 1}/${state.totalItems})" else "ابدأ الجلسة",
+                    text = if (state?.status == "جارية" && state.currentIndex > 0) {
+                        stringResource(R.string.athkar_resume_progress, state.currentIndex + 1, state.totalItems)
+                    } else stringResource(R.string.athkar_begin_session),
                     color = White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -557,8 +568,8 @@ private fun WindowQuickCard(
 @Composable
 private fun SessionStatusChip(state: AthkarSessionState) {
     val (bg, fg, txt) = when (state.status) {
-        "منجز" -> Triple(Emerald600, White, "منجز")
-        "غير منجز" -> Triple(Rose500, White, "غير منجز")
+        "منجز" -> Triple(Emerald600, White, stringResource(R.string.status_completed))
+        "غير منجز" -> Triple(Rose500, White, stringResource(R.string.status_missed))
         else -> Triple(Purple100, Purple700, "${state.currentIndex + 1}/${state.totalItems.coerceAtLeast(1)}")
     }
     Surface(shape = CircleShape, color = bg) {
@@ -576,13 +587,14 @@ private fun AthkarSectionDetailView(
     onBack: () -> Unit,
     onStartSession: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val secKey = section?.sectionKey ?: ""
-    val secTitle = section?.titleAr ?: "الأذكار"
+    val secTitle = AppLocale.athkarSectionTitle(context, secKey, section?.titleAr ?: stringResource(R.string.athkar_title))
     var query by remember { mutableStateOf("") }
     val filtered = remember(items, query) {
         if (query.isBlank()) items
         else items.filter {
-            ArabicNormalizer.matches(it.text, query) || ArabicNormalizer.matches(it.title, query)
+            AppLocale.matchesBilingual(query, it.text, it.title)
         }
     }
     val sessionState = remember(secKey, today, refreshTick) {
@@ -608,12 +620,12 @@ private fun AthkarSectionDetailView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(secTitle, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("${items.size} ذكراً", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.athkar_items_unit, items.size, ""), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(onClick = onBack) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Purple700, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("الأقسام", color = Purple700, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.athkar_sections_back), color = Purple700, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -625,7 +637,7 @@ private fun AthkarSectionDetailView(
                                 colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                                 modifier = Modifier.weight(1f).height(46.dp)
                             ) {
-                                Text("ابدأ أذكار الصباح", color = White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(stringResource(R.string.athkar_start_morning_full), color = White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                             }
                             Button(
                                 onClick = { onStartSession("evening") },
@@ -633,7 +645,7 @@ private fun AthkarSectionDetailView(
                                 colors = ButtonDefaults.buttonColors(containerColor = Purple700),
                                 modifier = Modifier.weight(1f).height(46.dp)
                             ) {
-                                Text("ابدأ أذكار المساء", color = White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(stringResource(R.string.athkar_start_evening_full), color = White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                             }
                         }
                     } else {
@@ -646,8 +658,8 @@ private fun AthkarSectionDetailView(
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = White)
                             Spacer(Modifier.width(6.dp))
                             val btnText = if (sessionState?.status == "جارية" && sessionState.currentIndex > 0) {
-                                "متابعة الأذكار (${sessionState.currentIndex + 1}/${items.size})"
-                            } else "ابدأ الأذكار"
+                                stringResource(R.string.athkar_continue_azkar, sessionState.currentIndex + 1, items.size)
+                            } else stringResource(R.string.athkar_start_session)
                             Text(btnText, color = White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                     }
@@ -655,7 +667,7 @@ private fun AthkarSectionDetailView(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text("ابحث داخل هذا القسم...", fontSize = 13.sp) },
+                        placeholder = { Text(stringResource(R.string.athkar_search_section), fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Purple600) },
                         singleLine = true,
                         shape = CircleShape,
@@ -673,6 +685,7 @@ private fun AthkarSectionDetailView(
 
 @Composable
 private fun BrowseZikrCard(item: AthkarEntry, number: Int? = null) {
+    val context = LocalContext.current
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
@@ -706,7 +719,7 @@ private fun BrowseZikrCard(item: AthkarEntry, number: Int? = null) {
 
                 Surface(shape = CircleShape, color = Emerald600) {
                     Text(
-                        text = item.countLabel.ifBlank { "${item.count} مرة" },
+                        text = AppLocale.countLabel(context, item.count, item.countLabel),
                         color = White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -726,7 +739,7 @@ private fun BrowseZikrCard(item: AthkarEntry, number: Int? = null) {
 
             Surface(shape = CircleShape, color = Purple100) {
                 Text(
-                    text = item.categoryAr,
+                    text = AppLocale.athkarSectionTitle(context, item.sectionKey, item.categoryAr),
                     color = Purple700,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -748,7 +761,8 @@ private fun AthkarExamSessionView(
 ) {
     val context = LocalContext.current
     val items = remember(sessionKey) { AthkarRepository.getItemsForSession(context, db, sessionKey) }
-    val sessionTitle = remember(sessionKey) { AthkarRepository.getSessionTitle(context, db, sessionKey) }
+    val rawSessionTitle = remember(sessionKey) { AthkarRepository.getSessionTitle(context, db, sessionKey) }
+    val sessionTitle = AppLocale.athkarSectionTitle(context, sessionKey, rawSessionTitle)
 
     val initialState = remember(sessionKey, today) { db.getAthkarSessionState(sessionKey, today) }
     var currentIndex by remember(sessionKey, today) {
@@ -770,7 +784,7 @@ private fun AthkarExamSessionView(
             AthkarSessionState(
                 sessionKey = sessionKey,
                 dateStr = today,
-                titleAr = sessionTitle,
+                titleAr = rawSessionTitle,
                 currentIndex = idx,
                 currentCount = cnt,
                 totalItems = items.size,
@@ -786,9 +800,9 @@ private fun AthkarExamSessionView(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("لا توجد أذكار في هذا القسم", fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.athkar_empty_section), fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onExit, shape = CircleShape) { Text("رجوع") }
+            Button(onClick = onExit, shape = CircleShape) { Text(stringResource(R.string.action_back)) }
         }
         return
     }
@@ -822,10 +836,10 @@ private fun AthkarExamSessionView(
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Emerald600, modifier = Modifier.size(44.dp))
                     }
                     Text(sessionTitle, fontSize = 15.sp, color = Purple700, fontWeight = FontWeight.Bold)
-                    Text("تم إتمام الجلسة بنجاح", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(stringResource(R.string.athkar_completed_title), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                     Surface(shape = CircleShape, color = Emerald600) {
                         Text(
-                            "الحالة اليوم: منجز • ${items.size} / ${items.size}",
+                            stringResource(R.string.athkar_completed_badge, items.size, items.size),
                             color = White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -840,7 +854,7 @@ private fun AthkarExamSessionView(
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     ) {
-                        Text("تقييم الجلسة", color = White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        Text(stringResource(R.string.athkar_rate_session), color = White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -856,14 +870,14 @@ private fun AthkarExamSessionView(
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("إعادة الجلسة", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            Text(stringResource(R.string.athkar_restart_session), fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         }
                         OutlinedButton(
                             onClick = onExit,
                             shape = CircleShape,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("رجوع", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(stringResource(R.string.action_back), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -896,7 +910,7 @@ private fun AthkarExamSessionView(
                     TextButton(onClick = onExit, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = Purple700, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("خروج", color = Purple700, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.action_exit), color = Purple700, fontWeight = FontWeight.Bold)
                     }
                     Text(sessionTitle, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                     Surface(shape = CircleShape, color = Purple700) {
@@ -961,7 +975,7 @@ private fun AthkarExamSessionView(
                         }
                         Surface(shape = CircleShape, color = Emerald100) {
                             Text(
-                                stepItem.countLabel.ifBlank { "${stepItem.count} مرة" },
+                                AppLocale.countLabel(context, stepItem.count, stepItem.countLabel),
                                 color = Emerald600,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1030,7 +1044,7 @@ private fun AthkarExamSessionView(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Rounded.TouchApp, contentDescription = null, tint = White, modifier = Modifier.size(30.dp))
                     Column {
-                        Text("اضغط للعدّ", color = White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(stringResource(R.string.athkar_tap_to_count), color = White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                         Text(
                             "$currentCount / ${currentItem.count}",
                             color = Purple100,

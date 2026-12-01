@@ -41,8 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.manara.studyorganizer.R
+import com.manara.studyorganizer.utils.AppLocale
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.manara.studyorganizer.audio.NativeAudioPlayer
@@ -85,6 +88,7 @@ fun PrayersScreen(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val isArabic = AppLocale.resolveIsArabic(context)
     var coords by remember { mutableStateOf(readOfflineCoordinates(context, db)) }
     val adj = remember {
         PrayerAdjustment(
@@ -96,8 +100,8 @@ fun PrayersScreen(
             isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
         )
     }
-    val times = remember(coords, adj) {
-        EgyptianPrayerEngine.calculate(Calendar.getInstance(), coords.first, coords.second, adj)
+    val times = remember(coords, adj, isArabic) {
+        EgyptianPrayerEngine.calculate(Calendar.getInstance(), coords.first, coords.second, adj, isArabic = isArabic)
     }
     val prayerSound = remember { RingtoneRepository.getSoundForSection(context, db, "prayers") }
 
@@ -120,8 +124,8 @@ fun PrayersScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text("مواقيت الصلاة", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("الهيئة المصرية العامة للمساحة", fontSize = 12.sp, color = Emerald600, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.prayers_title), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(stringResource(R.string.prayers_method_egyptian), fontSize = 12.sp, color = Emerald600, fontWeight = FontWeight.Bold)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -135,7 +139,7 @@ fun PrayersScreen(
                                 Icon(Icons.Rounded.Settings, contentDescription = null, tint = Emerald600, modifier = Modifier.size(20.dp))
                             }
                             TextButton(onClick = onBack) {
-                                Text("رجوع", fontWeight = FontWeight.Bold, color = Purple700)
+                                Text(stringResource(R.string.action_back), fontWeight = FontWeight.Bold, color = Purple700)
                             }
                         }
                     }
@@ -153,7 +157,7 @@ fun PrayersScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Icon(Icons.Rounded.LocationOn, contentDescription = null, tint = Purple700, modifier = Modifier.size(16.dp))
-                            Text("تحديث الموقع", color = Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.prayers_update_location), color = Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
 
                         Button(
@@ -163,7 +167,7 @@ fun PrayersScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = White, modifier = Modifier.size(16.dp))
-                            Text("تجربة الأذان", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.prayers_test_adhan), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -187,14 +191,14 @@ fun PrayersScreen(
                 ) {
                     Column {
                         Text(
-                            text = "صلاة ${slot.name}",
+                            text = stringResource(R.string.home_prayer_label, AppLocale.prayerName(context, slot.key, slot.name)),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (isNext) White else MaterialTheme.colorScheme.onSurface
                         )
                         if (isNext) {
                             Text(
-                                text = "متبقي ${EgyptianPrayerEngine.formatCountdown(times.minutesRemaining)}",
+                                text = stringResource(R.string.home_remaining, EgyptianPrayerEngine.formatCountdown(times.minutesRemaining, context)),
                                 fontSize = 12.sp,
                                 color = Emerald100
                             )
@@ -223,7 +227,7 @@ fun PrayersScreen(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("الشروق", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.prayer_sunrise), fontWeight = FontWeight.Bold)
                     Text(times.sunrise, fontWeight = FontWeight.Bold, color = Purple700)
                 }
             }

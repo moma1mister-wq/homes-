@@ -30,9 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.alarm.AlarmScheduler
 import com.manara.studyorganizer.data.AthkarRepository
 import com.manara.studyorganizer.data.AthkarScheduleConfig
@@ -45,6 +48,7 @@ import com.manara.studyorganizer.ui.theme.Emerald600
 import com.manara.studyorganizer.ui.theme.Purple100
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.White
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.utils.TimeFormat12h
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -61,14 +65,15 @@ fun SectionSettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val isArabic = AppLocale.resolveIsArabic(context)
     val title = when (sectionKey) {
-        "prayers" -> "إعدادات الصلوات"
-        "schedule" -> "إعدادات الجدول"
-        "quran" -> "إعدادات المصحف"
-        "books" -> "إعدادات الكتب"
-        "exercises" -> "إعدادات التمارين"
-        "athkar" -> "إعدادات الأذكار"
-        else -> "إعدادات القسم"
+        "prayers" -> stringResource(R.string.sec_set_prayers)
+        "schedule" -> stringResource(R.string.sec_set_schedule)
+        "quran" -> stringResource(R.string.sec_set_quran)
+        "books" -> stringResource(R.string.sec_set_books)
+        "exercises" -> stringResource(R.string.sec_set_exercises)
+        "athkar" -> stringResource(R.string.sec_set_athkar)
+        else -> stringResource(R.string.sec_set_default)
     }
 
     LazyColumn(
@@ -84,7 +89,7 @@ fun SectionSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(title, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                    TextButton(onClick = onBack) { Text("رجوع", color = Purple700, fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = onBack) { Text(stringResource(R.string.action_back), color = Purple700, fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -95,8 +100,11 @@ fun SectionSettingsScreen(
                     var method by remember { mutableStateOf(db.getSectionSetting("prayers", "method", "egyptian")) }
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("طريقة الحساب", fontWeight = FontWeight.Bold)
-                            listOf("egyptian" to "الهيئة المصرية العامة للمساحة", "makkah" to "أم القرى").forEach { (k, lbl) ->
+                            Text(stringResource(R.string.prayers_calc_method), fontWeight = FontWeight.Bold)
+                            listOf(
+                                "egyptian" to stringResource(R.string.prayers_method_egyptian),
+                                "makkah" to stringResource(R.string.prayers_method_makkah)
+                            ).forEach { (k, lbl) ->
                                 val sel = method == k
                                 Surface(
                                     shape = CircleShape,
@@ -116,8 +124,9 @@ fun SectionSettingsScreen(
                 item {
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("تعديل الدقائق والإشعارات", fontWeight = FontWeight.Bold)
-                            listOf("fajr" to "الفجر", "dhuhr" to "الظهر", "asr" to "العصر", "maghrib" to "المغرب", "isha" to "العشاء").forEach { (pk, pName) ->
+                            Text(stringResource(R.string.prayers_adj_minutes), fontWeight = FontWeight.Bold)
+                            listOf("fajr", "dhuhr", "asr", "maghrib", "isha").forEach { pk ->
+                                val pName = AppLocale.prayerName(context, pk)
                                 var adj by remember { mutableIntStateOf(db.getSectionSetting("prayers", "adj_$pk", "0").toIntOrNull() ?: 0) }
                                 var enabled by remember { mutableStateOf(db.getSectionSetting("prayers", "notify_$pk", "1") == "1") }
                                 Row(
@@ -132,7 +141,7 @@ fun SectionSettingsScreen(
                                             db.setSectionSetting("prayers", "adj_$pk", adj.toString())
                                             AlarmScheduler.rescheduleAll(context)
                                         }) { Text("-", color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
-                                        Text("$adj د", fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.prayers_min_unit, adj), fontWeight = FontWeight.Bold)
                                         Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                             adj += 1
                                             db.setSectionSetting("prayers", "adj_$pk", adj.toString())
@@ -159,7 +168,7 @@ fun SectionSettingsScreen(
                     var evalAfter by remember { mutableStateOf(db.getSectionSetting("schedule", "eval_after", "1") == "1") }
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("رقم السكشن", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.sch_section_num), fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(1, 2).forEach { s ->
                                     val sel = sec == s
@@ -168,12 +177,12 @@ fun SectionSettingsScreen(
                                         onSectionChanged(s)
                                         AlarmScheduler.rescheduleAll(context)
                                     }) {
-                                        Text("سكشن $s", color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(10.dp))
+                                        Text(stringResource(R.string.section_num, s), color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(10.dp))
                                     }
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("إشعارات الجدول", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.sch_notify_toggle), fontWeight = FontWeight.Bold)
                                 Switch(checked = notify, onCheckedChange = {
                                     notify = it
                                     db.setSectionSetting("schedule", "notify_enabled", if (it) "1" else "0")
@@ -181,7 +190,7 @@ fun SectionSettingsScreen(
                                 })
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("التنبيه المسبق: $preMin د", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.sch_pre_alert, preMin), fontWeight = FontWeight.Bold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(0, 5, 10, 15).forEach { m ->
                                         Surface(shape = CircleShape, color = if (preMin == m) Emerald600 else Purple100, modifier = Modifier.clickable {
@@ -195,7 +204,7 @@ fun SectionSettingsScreen(
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("التقييم بعد الجلسة", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.sch_eval_after), fontWeight = FontWeight.Bold)
                                 Switch(checked = evalAfter, onCheckedChange = {
                                     evalAfter = it
                                     db.setSectionSetting("schedule", "eval_after", if (it) "1" else "0")
@@ -214,27 +223,27 @@ fun SectionSettingsScreen(
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("الوضع الليلي للمصحف", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.quran_night_mode), fontWeight = FontWeight.Bold)
                                 Switch(checked = night, onCheckedChange = {
                                     night = it
                                     db.setSectionSetting("quran", "night_mode", if (it) "1" else "0")
                                 })
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("تلوين أحكام التجويد", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.quran_tajweed), fontWeight = FontWeight.Bold)
                                 Switch(checked = tajweed, onCheckedChange = {
                                     tajweed = it
                                     db.setSectionSetting("quran", "tajweed", if (it) "1" else "0")
                                 })
                             }
-                            Text("العلامات المرجعية (${bms.size})", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.quran_bookmarks_count, bms.size), fontWeight = FontWeight.Bold)
                             bms.forEach { bm ->
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                    Text(bm["label"].toString(), fontSize = 13.sp)
+                                    Text(bm["label"].toString(), fontSize = 13.sp, modifier = Modifier.weight(1f))
                                     TextButton(onClick = {
                                         db.deleteQuranBookmark(bm["id"] as Long)
                                         bms = db.getQuranBookmarks()
-                                    }) { Text("حذف") }
+                                    }) { Text(stringResource(R.string.action_delete)) }
                                 }
                             }
                         }
@@ -255,19 +264,22 @@ fun SectionSettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("اتجاه التمرير", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.books_scroll_dir), fontWeight = FontWeight.Bold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("horizontal" to "أفقي", "vertical" to "عمودي").forEach { (k, lbl) ->
+                                    listOf(
+                                        "horizontal" to stringResource(R.string.books_scroll_h),
+                                        "vertical" to stringResource(R.string.books_scroll_v)
+                                    ).forEach { (k, lbl) ->
                                         val sel = scrollDir == k
                                         Surface(shape = CircleShape, color = if (sel) Purple700 else Purple100, modifier = Modifier.weight(1f).clickable {
                                             scrollDir = k
                                             db.setSectionSetting("books", "scroll_direction", k)
                                         }) {
-                                            Text(lbl, color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(10.dp))
+                                            Text(lbl, color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(10.dp))
                                         }
                                     }
                                 }
-                                Text("حجم العرض الافتراضي", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.books_default_zoom), fontWeight = FontWeight.Bold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     listOf("1.0", "1.25", "1.5").forEach { z ->
                                         val sel = zoom == z
@@ -277,8 +289,8 @@ fun SectionSettingsScreen(
                                         }) { Text("${z}x", color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) }
                                     }
                                 }
-                                Text("حجم الكتب المحمّلة: $storedMb ($storedCount كتاب)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Text("مستودع الكتب: ${BooksRepository.BOOKS_REPO_NAME}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Purple700)
+                                Text(stringResource(R.string.books_stored_summary, storedMb, storedCount), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.books_repo_label, BooksRepository.BOOKS_REPO_NAME), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Purple700)
                                 Text(BooksRepository.BOOKS_REPO_URL, fontSize = 11.sp, color = Emerald600)
                             }
                         }
@@ -288,11 +300,21 @@ fun SectionSettingsScreen(
                             var autoFail by remember(activePlan.id) { mutableIntStateOf(activePlan.autoFailMinutes) }
                             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("إعدادات التحقق: ${activePlan.bookName}", fontWeight = FontWeight.ExtraBold)
-                                    Text("الصفحات اليومية: ${activePlan.dailyPages} • ${TimeFormat12h.format(activePlan.hour24, activePlan.minute)}", fontSize = 12.sp, color = Purple700, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.books_verify_plan_title, activePlan.bookName), fontWeight = FontWeight.ExtraBold)
+                                    Text(
+                                        stringResource(
+                                            R.string.reading_plan_meta,
+                                            activePlan.dailyPages,
+                                            TimeFormat12h.format(activePlan.hour24, activePlan.minute, isArabic),
+                                            if (activePlan.recurrenceDays == "يومي") AppLocale.frequencyName(context, "يومي") else activePlan.recurrenceDays
+                                        ),
+                                        fontSize = 12.sp,
+                                        color = Purple700,
+                                        fontWeight = FontWeight.Bold
+                                    )
 
                                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                        Text("مدة إشعار التحقق: $verifyDelay د", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(stringResource(R.string.books_verify_delay, verifyDelay), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             listOf(30, 60, 90).forEach { m ->
                                                 Surface(shape = CircleShape, color = if (verifyDelay == m) Emerald600 else Purple100, modifier = Modifier.clickable {
@@ -300,13 +322,13 @@ fun SectionSettingsScreen(
                                                     db.upsertReadingPlan(activePlan.copy(verifyDelayMinutes = m))
                                                     plans = db.getReadingPlans()
                                                     AlarmScheduler.rescheduleAll(context)
-                                                }) { Text("${m}د", color = if (verifyDelay == m) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                }) { Text(stringResource(R.string.books_min_short, m), color = if (verifyDelay == m) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                                             }
                                         }
                                     }
 
                                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                        Text("الإلغاء التلقائي: $autoFail د", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(stringResource(R.string.books_auto_fail, autoFail), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             listOf(60, 120, 180).forEach { m ->
                                                 Surface(shape = CircleShape, color = if (autoFail == m) Purple700 else Purple100, modifier = Modifier.clickable {
@@ -314,7 +336,7 @@ fun SectionSettingsScreen(
                                                     db.upsertReadingPlan(activePlan.copy(autoFailMinutes = m))
                                                     plans = db.getReadingPlans()
                                                     AlarmScheduler.rescheduleAll(context)
-                                                }) { Text("${m / 60}س", color = if (autoFail == m) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                }) { Text(stringResource(R.string.books_hour_short, m / 60), color = if (autoFail == m) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                                             }
                                         }
                                     }
@@ -324,18 +346,18 @@ fun SectionSettingsScreen(
 
                         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("مسح الصفحات المحفوظة لكتاب", fontWeight = FontWeight.ExtraBold)
+                                Text(stringResource(R.string.books_clear_verified), fontWeight = FontWeight.ExtraBold)
                                 if (savedBooks.isEmpty()) {
-                                    Text("لا توجد صفحات محفوظة", fontSize = 12.sp)
+                                    Text(stringResource(R.string.books_no_verified), fontSize = 12.sp)
                                 } else {
                                     savedBooks.forEach { bName ->
                                         val pCount = db.getVerifiedPagesForBook(bName).size
                                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                            Text("$bName ($pCount ص)", fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                            Text(stringResource(R.string.books_verified_count, bName, pCount), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                             TextButton(onClick = {
                                                 db.clearVerifiedPagesForBook(bName)
                                                 savedBooks = db.getBooksWithSavedVerifiedPages()
-                                            }) { Text("مسح", fontWeight = FontWeight.Bold) }
+                                            }) { Text(stringResource(R.string.action_clear), fontWeight = FontWeight.Bold) }
                                         }
                                     }
                                 }
@@ -361,18 +383,18 @@ fun SectionSettingsScreen(
 
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("المستوى الافتراضي", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.ex_default_level), fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf("مبتدئ", "متوسط", "متقدم", "جنوني").forEach { lvl ->
                                     val sel = defaultLvl == lvl
                                     Surface(shape = CircleShape, color = if (sel) Purple700 else Purple100, modifier = Modifier.weight(1f).clickable {
                                         defaultLvl = lvl
                                         db.setSectionSetting("exercises", "default_level", lvl)
-                                    }) { Text(lvl, color = if (sel) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp)) }
+                                    }) { Text(AppLocale.programLevel(context, lvl), color = if (sel) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.padding(vertical = 7.dp, horizontal = 4.dp)) }
                                 }
                             }
 
-                            Text("البرنامج الحالي", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.ex_current_prog), fontWeight = FontWeight.Bold)
                             listOf("كامل الجسم", "البطن", "الصدر", "الذراعين", "الأرجل", "الكتف والظهر").chunked(3).forEach { rowProgs ->
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     rowProgs.forEach { pName ->
@@ -380,13 +402,13 @@ fun SectionSettingsScreen(
                                         Surface(shape = CircleShape, color = if (sel) Emerald600 else Purple100, modifier = Modifier.weight(1f).clickable {
                                             curProgName = pName
                                             db.setSectionSetting("exercises", "current_program", pName)
-                                        }) { Text(pName, color = if (sel) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)) }
+                                        }) { Text(AppLocale.programName(context, pName), color = if (sel) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)) }
                                     }
                                 }
                             }
 
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("إشعار التمرين اليومي", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ex_daily_notify), fontWeight = FontWeight.Bold)
                                 Switch(checked = notify, onCheckedChange = {
                                     notify = it
                                     db.setSectionSetting("exercises", "notify_enabled", if (it) "1" else "0")
@@ -394,7 +416,7 @@ fun SectionSettingsScreen(
                                 })
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("تذكير إذا فاتني التمرين", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ex_missed_notify), fontWeight = FontWeight.Bold)
                                 Switch(checked = missedReminder, onCheckedChange = {
                                     missedReminder = it
                                     db.setSectionSetting("exercises", "missed_reminder", if (it) "1" else "0")
@@ -402,22 +424,22 @@ fun SectionSettingsScreen(
                                 })
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("وقت التمرين: ${TimeFormat12h.format(alarmH, alarmM)}", fontWeight = FontWeight.Bold, color = Purple700)
+                                Text(stringResource(R.string.ex_workout_time, TimeFormat12h.format(alarmH, alarmM, isArabic)), fontWeight = FontWeight.Bold, color = Purple700)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                         alarmH = (alarmH + 1) % 24
                                         db.setSectionSetting("exercises", "alarm_hour", alarmH.toString())
                                         AlarmScheduler.rescheduleAll(context)
-                                    }) { Text("+ ساعة", color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
+                                    }) { Text(stringResource(R.string.time_plus_hour), color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
                                     Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                         alarmM = (alarmM + 15) % 60
                                         db.setSectionSetting("exercises", "alarm_min", alarmM.toString())
                                         AlarmScheduler.rescheduleAll(context)
-                                    }) { Text("+15 د", color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
+                                    }) { Text(stringResource(R.string.time_plus_15m), color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("الراحة: $restSec ث", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ex_rest_sec, restSec), fontWeight = FontWeight.Bold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(15, 30, 45, 60).forEach { s ->
                                         Surface(shape = CircleShape, color = if (restSec == s) Emerald600 else Purple100, modifier = Modifier.clickable {
@@ -428,25 +450,25 @@ fun SectionSettingsScreen(
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("السرعة الافتراضية", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ex_default_speed), fontWeight = FontWeight.Bold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf("slow" to "بطيء", "normal" to "عادي", "fast" to "سريع").forEach { (k, lbl) ->
+                                    listOf("slow", "normal", "fast").forEach { k ->
                                         Surface(shape = CircleShape, color = if (speedKey == k) Purple700 else Purple100, modifier = Modifier.clickable {
                                             speedKey = k
                                             db.setSectionSetting("exercises", "default_speed", k)
-                                        }) { Text(lbl, color = if (speedKey == k) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                        }) { Text(AppLocale.speedLabel(context, k), color = if (speedKey == k) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                                     }
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("صوت العدّ", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ex_rep_sound), fontWeight = FontWeight.Bold)
                                 Switch(checked = repSound, onCheckedChange = {
                                     repSound = it
                                     db.setSectionSetting("exercises", "rep_sound", if (it) "1" else "0")
                                 })
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("اهتزاز العدّ", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.ex_rep_vib), fontWeight = FontWeight.Bold)
                                 Switch(checked = repVib, onCheckedChange = {
                                     repVib = it
                                     db.setSectionSetting("exercises", "rep_vib", if (it) "1" else "0")
@@ -455,12 +477,16 @@ fun SectionSettingsScreen(
                             Button(
                                 onClick = {
                                     db.resetProgramProgress("prog_${defaultLvl}_${curProgName}")
-                                    resetDoneMsg = "تمت إعادة ضبط $curProgName ($defaultLvl)"
+                                    resetDoneMsg = context.getString(
+                                        R.string.ex_reset_done,
+                                        AppLocale.programName(context, curProgName),
+                                        AppLocale.programLevel(context, defaultLvl)
+                                    )
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = Purple100),
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("إعادة ضبط تقدّم البرنامج الحالي", color = Purple700, fontWeight = FontWeight.Bold) }
+                            ) { Text(stringResource(R.string.ex_reset_prog), color = Purple700, fontWeight = FontWeight.Bold) }
                             if (resetDoneMsg.isNotBlank()) {
                                 Text(resetDoneMsg, color = Emerald600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
@@ -489,8 +515,8 @@ fun SectionSettingsScreen(
                             isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
                         )
                     }
-                    val prayers = remember(lat, lng, adj) {
-                        EgyptianPrayerEngine.calculate(Calendar.getInstance(), lat, lng, adj)
+                    val prayers = remember(lat, lng, adj, isArabic) {
+                        EgyptianPrayerEngine.calculate(Calendar.getInstance(), lat, lng, adj, isArabic = isArabic)
                     }
                     val fajrMin = prayers.slots.first { it.key == "fajr" }.minutesFromMidnight
                     val sunriseMin = prayers.sunriseMinutes
@@ -506,9 +532,9 @@ fun SectionSettingsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("إعدادات الجلسة والاهتزاز", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                Text(stringResource(R.string.athkar_session_vib_card), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                    Text("الاهتزاز عند العدّ", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(stringResource(R.string.athkar_vibrate_count), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                     Switch(checked = vib, onCheckedChange = {
                                         vib = it
                                         db.setSectionSetting("athkar", "vibrate_on_count", if (it) "1" else "0")
@@ -517,13 +543,13 @@ fun SectionSettingsScreen(
                                 Button(
                                     onClick = {
                                         db.resetAthkarSessionProgress(today)
-                                        resetMsg = "تمت إعادة ضبط تقدّم جلسات اليوم"
+                                        resetMsg = context.getString(R.string.athkar_reset_done)
                                     },
                                     shape = CircleShape,
                                     colors = ButtonDefaults.buttonColors(containerColor = Purple100),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text("إعادة ضبط تقدّم الجلسة", color = Purple700, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.athkar_reset_today), color = Purple700, fontWeight = FontWeight.Bold)
                                 }
                                 if (resetMsg.isNotBlank()) {
                                     Text(resetMsg, color = Emerald600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -533,20 +559,20 @@ fun SectionSettingsScreen(
 
                         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("أوقات وإشعارات الأذكار", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                Text(stringResource(R.string.athkar_schedules_card), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
 
                                 schedules.forEach { cfg ->
                                     val isPrayerLinkedType = cfg.scheduleKey == "morning" || cfg.scheduleKey == "evening"
                                     val prayerRangeText = when (cfg.scheduleKey) {
                                         "morning" -> {
                                             val sMin = if (cfg.timeMode == "prayer") (fajrMin + cfg.offsetMinutes).coerceIn(0, 1439) else cfg.hour24 * 60 + cfg.minute
-                                            "${TimeFormat12h.formatTotalMinutes(sMin)} ← ${TimeFormat12h.formatTotalMinutes(sunriseMin)}"
+                                            "${TimeFormat12h.formatTotalMinutes(sMin, isArabic)} - ${TimeFormat12h.formatTotalMinutes(sunriseMin, isArabic)}"
                                         }
                                         "evening" -> {
                                             val sMin = if (cfg.timeMode == "prayer") (asrMin + cfg.offsetMinutes).coerceIn(0, 1439) else cfg.hour24 * 60 + cfg.minute
-                                            "${TimeFormat12h.formatTotalMinutes(sMin)} ← ${TimeFormat12h.formatTotalMinutes(maghribMin)}"
+                                            "${TimeFormat12h.formatTotalMinutes(sMin, isArabic)} - ${TimeFormat12h.formatTotalMinutes(maghribMin, isArabic)}"
                                         }
-                                        else -> TimeFormat12h.format(cfg.hour24, cfg.minute)
+                                        else -> TimeFormat12h.format(cfg.hour24, cfg.minute, isArabic)
                                     }
 
                                     Surface(
@@ -560,7 +586,7 @@ fun SectionSettingsScreen(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
-                                                    Text(cfg.labelAr, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                                    Text(AppLocale.athkarSectionTitle(context, cfg.scheduleKey, cfg.labelAr), fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                                     Text(prayerRangeText, fontSize = 12.sp, color = Purple700, fontWeight = FontWeight.SemiBold)
                                                 }
                                                 Switch(checked = cfg.enabled, onCheckedChange = { on ->
@@ -576,14 +602,14 @@ fun SectionSettingsScreen(
                                                         color = if (pMode) Purple700 else Purple100,
                                                         modifier = Modifier.clickable { updateCfg(cfg.copy(timeMode = "prayer")) }
                                                     ) {
-                                                        Text("حسب الصلاة", color = if (pMode) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                                        Text(stringResource(R.string.athkar_mode_prayer), color = if (pMode) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                                     }
                                                     Surface(
                                                         shape = CircleShape,
                                                         color = if (!pMode) Purple700 else Purple100,
                                                         modifier = Modifier.clickable { updateCfg(cfg.copy(timeMode = "fixed")) }
                                                     ) {
-                                                        Text("وقت مخصص", color = if (!pMode) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                                        Text(stringResource(R.string.athkar_mode_fixed), color = if (!pMode) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                                     }
                                                 }
                                                 if (cfg.timeMode == "prayer") {
@@ -592,15 +618,18 @@ fun SectionSettingsScreen(
                                                         horizontalArrangement = Arrangement.SpaceBetween,
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        val baseLabel = if (cfg.scheduleKey == "morning") "بعد الفجر بـ" else "بعد العصر بـ"
-                                                        Text("$baseLabel ${cfg.offsetMinutes} د", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                        val offsetTxt = stringResource(
+                                                            if (cfg.scheduleKey == "morning") R.string.athkar_after_fajr else R.string.athkar_after_asr,
+                                                            cfg.offsetMinutes
+                                                        )
+                                                        Text(offsetTxt, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                             Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                                                 updateCfg(cfg.copy(offsetMinutes = (cfg.offsetMinutes - 5).coerceAtLeast(0)))
-                                                            }) { Text("-5 د", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                            }) { Text(stringResource(R.string.time_minus_5m), color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                                                             Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                                                 updateCfg(cfg.copy(offsetMinutes = (cfg.offsetMinutes + 5).coerceAtMost(60)))
-                                                            }) { Text("+5 د", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                            }) { Text(stringResource(R.string.time_plus_5m), color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                                                         }
                                                     }
                                                 }
@@ -615,10 +644,10 @@ fun SectionSettingsScreen(
                                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                         Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                                             updateCfg(cfg.copy(hour24 = (cfg.hour24 + 1) % 24))
-                                                        }) { Text("+ ساعة", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                        }) { Text(stringResource(R.string.time_plus_hour), color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                                                         Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                                             updateCfg(cfg.copy(minute = (cfg.minute + 15) % 60))
-                                                        }) { Text("+15 د", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
+                                                        }) { Text(stringResource(R.string.time_plus_15m), color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                                                     }
                                                 }
                                             }
@@ -639,7 +668,7 @@ fun SectionSettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
-                Text("نغمة القسم", color = White, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.sec_ringtone_btn), color = White, fontWeight = FontWeight.Bold)
             }
         }
     }

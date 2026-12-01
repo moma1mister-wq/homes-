@@ -29,9 +29,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DonutLarge
@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.data.QuranMetaBundle
 import com.manara.studyorganizer.data.QuranRepository
 import com.manara.studyorganizer.data.QuranSearchResult
@@ -90,6 +92,7 @@ import com.manara.studyorganizer.ui.theme.Emerald600
 import com.manara.studyorganizer.ui.theme.Purple100
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.White
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.utils.ArabicNormalizer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -178,7 +181,7 @@ fun QuranScreen(
                         ) {
                             Icon(Icons.Rounded.FormatListBulleted, contentDescription = null, tint = White, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("الفهرس", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.quran_index), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -195,7 +198,7 @@ fun QuranScreen(
                 }
 
                 Text(
-                    text = "صفحة $currentPageNum / 604",
+                    text = stringResource(R.string.quran_page_counter, currentPageNum),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Purple700
@@ -216,7 +219,12 @@ fun QuranScreen(
                                     val pData = QuranRepository.getPageData(context, currentPageNum)
                                     val firstTok = pData.lines.values.firstOrNull()?.words?.firstOrNull()
                                     val sName = meta.surahs.firstOrNull { it.id == (firstTok?.surah ?: pData.primarySurahId) }?.name.orEmpty()
-                                    db.addQuranBookmark(firstTok?.surah ?: 1, firstTok?.ayah ?: 1, currentPageNum, "سورة $sName • ص $currentPageNum")
+                                    db.addQuranBookmark(
+                                        firstTok?.surah ?: 1,
+                                        firstTok?.ayah ?: 1,
+                                        currentPageNum,
+                                        context.getString(R.string.quran_bm_label, sName, currentPageNum)
+                                    )
                                 }
                                 bookmarks = db.getQuranBookmarks()
                             },
@@ -330,7 +338,7 @@ fun QuranScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(Icons.Rounded.ZoomOutMap, contentDescription = null, tint = White, modifier = Modifier.size(16.dp))
-                        Text("العودة للصفحة الكاملة", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.action_reset_zoom), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -374,13 +382,13 @@ fun QuranScreen(
 
         AlertDialog(
             onDismissRequest = { showSearch = false },
-            title = { Text("بحث في المصحف", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.quran_search_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.height(400.dp)) {
                     OutlinedTextField(
                         value = q,
                         onValueChange = { q = it },
-                        placeholder = { Text("كلمة، سورة، 20:1، ص 312، جزء 16، حزب 32", fontSize = 12.sp) },
+                        placeholder = { Text(stringResource(R.string.quran_search_hint), fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -408,8 +416,14 @@ fun QuranScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("سورة $sName (${v.surah}:${v.ayah})", color = Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                        Text("ص ${v.page}", color = Emerald600, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text(
+                                            if (AppLocale.resolveIsArabic(context)) "سورة $sName (${v.surah}:${v.ayah})"
+                                            else "Surah $sName (${v.surah}:${v.ayah})",
+                                            color = Purple700,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        )
+                                        Text(stringResource(R.string.quran_page_short, v.page), color = Emerald600, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
                                     Text(v.text, fontSize = 13.sp, maxLines = 2)
                                 }
@@ -418,7 +432,7 @@ fun QuranScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showSearch = false }) { Text("إغلاق") } }
+            confirmButton = { TextButton(onClick = { showSearch = false }) { Text(stringResource(R.string.action_close)) } }
         )
     }
 }
@@ -481,7 +495,7 @@ private fun MushafSinglePageSlot(
         if (bmp != null) {
             Image(
                 bitmap = bmp,
-                contentDescription = "صفحة $pageNum",
+                contentDescription = stringResource(R.string.quran_page_badge, pageNum),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
@@ -509,21 +523,22 @@ private fun MushafIndexDialog(
     onSelectPage: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var idxTab by remember { mutableIntStateOf(0) } // 0=سورة, 1=جزء, 2=حزب, 3=العلامات
+    val context = LocalContext.current
+    var idxTab by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
 
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.3f
     val headerTitle = when (idxTab) {
-        0 -> "فهرس السور"
-        1 -> "فهرس الأجزاء"
-        2 -> "فهرس الأحزاب"
-        else -> "العلامات المرجعية"
+        0 -> stringResource(R.string.quran_index_surahs)
+        1 -> stringResource(R.string.quran_index_juzs)
+        2 -> stringResource(R.string.quran_index_hizbs)
+        else -> stringResource(R.string.quran_index_bookmarks)
     }
     val searchPlaceholder = when (idxTab) {
-        0 -> "اكتب اسم السورة أو رقمها أو مكية/مدنية"
-        1 -> "اكتب رقم الجزء أو اسم السورة..."
-        2 -> "اكتب رقم الحزب أو اسم السورة..."
-        else -> "ابحث في العلامات المرجعية..."
+        0 -> stringResource(R.string.quran_index_hint_surah)
+        1 -> stringResource(R.string.quran_index_hint_juz)
+        2 -> stringResource(R.string.quran_index_hint_hizb)
+        else -> stringResource(R.string.quran_index_hint_bm)
     }
 
     Dialog(
@@ -535,7 +550,7 @@ private fun MushafIndexDialog(
             color = MaterialTheme.colorScheme.background
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // Deep Teal Header matching Reference Image 3
+                // Deep Teal Header
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -555,7 +570,7 @@ private fun MushafIndexDialog(
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "رجوع",
+                                contentDescription = stringResource(R.string.action_back),
                                 tint = White,
                                 modifier = Modifier.size(24.dp)
                             )
@@ -586,48 +601,58 @@ private fun MushafIndexDialog(
                 val filteredSurahs = remember(searchQuery, meta) {
                     val q = searchQuery.trim()
                     if (q.isEmpty()) meta.surahs
-                    else {
-                        val nq = ArabicNormalizer.normalize(q)
-                        meta.surahs.filter {
-                            it.norm.contains(nq) ||
-                                it.id.toString() == q ||
-                                ArabicNormalizer.normalize(it.type).contains(nq)
-                        }
+                    else meta.surahs.filter {
+                        AppLocale.matchesBilingual(
+                            q,
+                            it.name,
+                            AppLocale.surahSearchAliases(it.id),
+                            it.id.toString(),
+                            it.type,
+                            AppLocale.surahTypeLabel(context, it.type)
+                        )
                     }
                 }
                 val filteredJuzs = remember(searchQuery, meta) {
                     val q = searchQuery.trim()
                     if (q.isEmpty()) meta.juzs
-                    else {
-                        val nq = ArabicNormalizer.normalize(q)
-                        meta.juzs.filter { j ->
-                            val sName = meta.surahs.firstOrNull { it.id == j.surah }?.norm.orEmpty()
-                            j.id.toString() == q || "الجزء ${j.id}".contains(q) || sName.contains(nq)
-                        }
+                    else meta.juzs.filter { j ->
+                        val sMeta = meta.surahs.firstOrNull { it.id == j.surah }
+                        AppLocale.matchesBilingual(
+                            q,
+                            j.id.toString(),
+                            "الجزء ${j.id}",
+                            "Juz ${j.id}",
+                            sMeta?.name.orEmpty(),
+                            AppLocale.surahSearchAliases(j.surah)
+                        )
                     }
                 }
                 val filteredHizbs = remember(searchQuery, meta) {
                     val q = searchQuery.trim()
                     if (q.isEmpty()) meta.hizbs
-                    else {
-                        val nq = ArabicNormalizer.normalize(q)
-                        meta.hizbs.filter { h ->
-                            val sName = meta.surahs.firstOrNull { it.id == h.surah }?.norm.orEmpty()
-                            h.id.toString() == q || "الحزب ${h.id}".contains(q) || sName.contains(nq)
-                        }
+                    else meta.hizbs.filter { h ->
+                        val sMeta = meta.surahs.firstOrNull { it.id == h.surah }
+                        AppLocale.matchesBilingual(
+                            q,
+                            h.id.toString(),
+                            "الحزب ${h.id}",
+                            "Hizb ${h.id}",
+                            sMeta?.name.orEmpty(),
+                            AppLocale.surahSearchAliases(h.surah)
+                        )
                     }
                 }
                 val filteredBookmarks = remember(searchQuery, bookmarks) {
                     val q = searchQuery.trim()
                     if (q.isEmpty()) bookmarks
-                    else bookmarks.filter { ArabicNormalizer.matches(it["label"].toString(), q) }
+                    else bookmarks.filter { AppLocale.matchesBilingual(q, it["label"].toString()) }
                 }
 
                 val countLabel = when (idxTab) {
-                    0 -> "${filteredSurahs.size} سورة"
-                    1 -> "${filteredJuzs.size} جزء"
-                    2 -> "${filteredHizbs.size} حزب"
-                    else -> "${filteredBookmarks.size} علامة"
+                    0 -> stringResource(R.string.quran_count_surahs, filteredSurahs.size)
+                    1 -> stringResource(R.string.quran_count_juzs, filteredJuzs.size)
+                    2 -> stringResource(R.string.quran_count_hizbs, filteredHizbs.size)
+                    else -> stringResource(R.string.quran_count_bookmarks, filteredBookmarks.size)
                 }
 
                 Box(
@@ -694,7 +719,7 @@ private fun MushafIndexDialog(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "${s.type} وعدد آياتها ${s.count}",
+                                            text = stringResource(R.string.quran_surah_meta, AppLocale.surahTypeLabel(context, s.type), s.count),
                                             fontSize = 12.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -705,7 +730,7 @@ private fun MushafIndexDialog(
                                         color = if (isActive) Color(0xFFE7D6A8) else IndexBadgeBgLight
                                     ) {
                                         Text(
-                                            text = "صفحة ${s.startPage}",
+                                            text = stringResource(R.string.quran_page_badge, s.startPage),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isActive) Color(0xFF785513) else Color(0xFF475569),
@@ -714,7 +739,7 @@ private fun MushafIndexDialog(
                                     }
 
                                     Icon(
-                                        Icons.Rounded.ChevronLeft,
+                                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
@@ -749,13 +774,13 @@ private fun MushafIndexDialog(
                                         Text("${j.id}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color(0xFF1F2937))
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("الجزء ${j.id}", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                                        Text("سورة $sName • آية ${j.ayah}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(stringResource(R.string.quran_juz_item, j.id), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                                        Text(stringResource(R.string.quran_start_surah_ayah, sName, j.ayah), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Surface(shape = CircleShape, color = IndexBadgeBgLight) {
-                                        Text("صفحة ${j.page}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                        Text(stringResource(R.string.quran_page_badge, j.page), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                                     }
-                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                 }
                                 HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                             }
@@ -786,13 +811,13 @@ private fun MushafIndexDialog(
                                         Text("${h.id}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color(0xFF1F2937))
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("الحزب ${h.id}", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                                        Text("سورة $sName • آية ${h.ayah}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(stringResource(R.string.quran_hizb_item, h.id), fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                                        Text(stringResource(R.string.quran_start_surah_ayah, sName, h.ayah), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Surface(shape = CircleShape, color = IndexBadgeBgLight) {
-                                        Text("صفحة ${h.page}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                        Text(stringResource(R.string.quran_page_badge, h.page), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                                     }
-                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                 }
                                 HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                             }
@@ -820,11 +845,11 @@ private fun MushafIndexDialog(
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Surface(shape = CircleShape, color = IndexBadgeBgLight) {
-                                            Text("صفحة $pg", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                            Text(stringResource(R.string.quran_page_badge, pg), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                                         }
                                         Icon(
                                             Icons.Rounded.Delete,
-                                            contentDescription = "حذف",
+                                            contentDescription = stringResource(R.string.action_delete),
                                             tint = Color.Gray,
                                             modifier = Modifier
                                                 .size(20.dp)
@@ -838,7 +863,7 @@ private fun MushafIndexDialog(
                     }
                 }
 
-                // Bottom Tab Bar matching Reference Image 3 (سورة | جزء | حزب + العلامات)
+                // Bottom Tab Bar
                 Surface(
                     shadowElevation = 10.dp,
                     color = MaterialTheme.colorScheme.surface
@@ -851,10 +876,10 @@ private fun MushafIndexDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val tabs = listOf(
-                            Triple(0, "سورة", Icons.Rounded.MenuBook),
-                            Triple(1, "جزء", Icons.Rounded.Layers),
-                            Triple(2, "حزب", Icons.Rounded.DonutLarge),
-                            Triple(3, "العلامات", Icons.Rounded.Bookmark)
+                            Triple(0, stringResource(R.string.quran_tab_surah), Icons.Rounded.MenuBook),
+                            Triple(1, stringResource(R.string.quran_tab_juz), Icons.Rounded.Layers),
+                            Triple(2, stringResource(R.string.quran_tab_hizb), Icons.Rounded.DonutLarge),
+                            Triple(3, stringResource(R.string.quran_tab_bookmarks), Icons.Rounded.Bookmark)
                         )
                         tabs.forEach { (idx, lbl, icon) ->
                             val selected = idxTab == idx

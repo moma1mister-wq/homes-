@@ -58,11 +58,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.manara.studyorganizer.R
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.data.ExerciseEntry
 import com.manara.studyorganizer.data.ExerciseProgram
 import com.manara.studyorganizer.data.ExercisesRepository
@@ -196,8 +199,13 @@ fun ExercisesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(openedProg.name, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("${openedProg.level} • ${completedDays.size} / ${openedProg.totalDays} يوم", fontSize = 12.sp, color = Emerald600, fontWeight = FontWeight.Bold)
+                        Text(AppLocale.programName(context, openedProg.name), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            "${AppLocale.programLevel(context, openedProg.level)} • ${completedDays.size} / ${openedProg.totalDays} ${stringResource(R.string.ex_days_unit)}",
+                            fontSize = 12.sp,
+                            color = Emerald600,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
@@ -211,7 +219,7 @@ fun ExercisesScreen(
                             Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Purple700, modifier = Modifier.padding(8.dp).size(18.dp))
                         }
                         TextButton(onClick = { selectedProgram = null }) {
-                            Text("رجوع", color = Purple700, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.action_back), color = Purple700, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -249,14 +257,14 @@ fun ExercisesScreen(
                             modifier = Modifier.padding(12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text("اليوم ${d.day}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = if (isDone) Emerald600 else Purple700)
+                            Text(stringResource(R.string.ex_day_num, d.day), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = if (isDone) Emerald600 else Purple700)
                             Spacer(Modifier.height(4.dp))
                             if (isDone) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Emerald600, modifier = Modifier.size(18.dp))
                             } else if (d.isRest) {
-                                Text("راحة", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Purple600)
+                                Text(stringResource(R.string.ex_rest_day), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Purple600)
                             } else {
-                                Text("${d.items.size} تمرين", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.ex_items_count, d.items.size), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -268,7 +276,7 @@ fun ExercisesScreen(
         if (pDay != null) {
             AlertDialog(
                 onDismissRequest = { previewDay = null },
-                title = { Text("${pDay.first.name} • اليوم ${pDay.second.day}", fontWeight = FontWeight.ExtraBold) },
+                title = { Text("${AppLocale.programName(context, pDay.first.name)} • ${stringResource(R.string.ex_day_num, pDay.second.day)}", fontWeight = FontWeight.ExtraBold) },
                 text = {
                     Column(modifier = Modifier.height(300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         pDay.second.items.forEachIndexed { idx, slot ->
@@ -278,7 +286,12 @@ fun ExercisesScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text("${idx + 1}. ${ex?.name ?: slot.exerciseId}", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                Text(if (slot.reps > 0) "${slot.reps} عدة" else "${slot.durationSec} ث", color = Emerald600, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(
+                                    if (slot.reps > 0) stringResource(R.string.ex_reps_count, slot.reps) else stringResource(R.string.ex_sec_short, slot.durationSec),
+                                    color = Emerald600,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
                             }
                         }
                     }
@@ -295,10 +308,10 @@ fun ExercisesScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600)
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = White)
-                        Text("ابدأ", color = White, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.action_start), color = White, fontWeight = FontWeight.Bold)
                     }
                 },
-                dismissButton = { TextButton(onClick = { previewDay = null }) { Text("إغلاق") } }
+                dismissButton = { TextButton(onClick = { previewDay = null }) { Text(stringResource(R.string.action_close)) } }
             )
         }
         return
@@ -314,7 +327,7 @@ fun ExercisesScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("التمارين", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(stringResource(R.string.ex_title), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                     Box(
                         modifier = Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable { onOpenSettings() },
                         contentAlignment = Alignment.Center
@@ -323,7 +336,11 @@ fun ExercisesScreen(
 
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("programs" to "البرامج", "progress" to "التقدّم", "library" to "المكتبة").forEach { (k, lbl) ->
+                    listOf(
+                        "programs" to stringResource(R.string.ex_tab_programs),
+                        "progress" to stringResource(R.string.ex_tab_progress),
+                        "library" to stringResource(R.string.ex_tab_library)
+                    ).forEach { (k, lbl) ->
                         val sel = subTab == k
                         Surface(
                             shape = CircleShape,
@@ -353,7 +370,7 @@ fun ExercisesScreen(
                                 color = if (sel) Purple700 else MaterialTheme.colorScheme.surface,
                                 modifier = Modifier.weight(1f).clickable { selectedLevel = lvl }
                             ) {
-                                Text(lvl, color = if (sel) White else Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
+                                Text(AppLocale.programLevel(context, lvl), color = if (sel) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp))
                             }
                         }
                     }
@@ -379,8 +396,8 @@ fun ExercisesScreen(
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(prog.name, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-                                            Text("المنجز: $doneCnt • المتبقي: $remCnt يوم", fontSize = 12.sp, color = Emerald600, fontWeight = FontWeight.Bold)
+                                            Text(AppLocale.programName(context, prog.name), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                                            Text(stringResource(R.string.ex_prog_progress, doneCnt, remCnt), fontSize = 12.sp, color = Emerald600, fontWeight = FontWeight.Bold)
                                         }
                                         Button(
                                             onClick = { activeSession = prog to nextDay },
@@ -388,7 +405,7 @@ fun ExercisesScreen(
                                             colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                                         ) {
-                                            Text(if (doneCnt > 0) "متابعة" else "ابدأ", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            Text(if (doneCnt > 0) stringResource(R.string.action_continue) else stringResource(R.string.action_start), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
@@ -419,15 +436,15 @@ fun ExercisesScreen(
                     item {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(
-                                "أيام متتالية" to "${stats.streakDays}",
-                                "التمارين" to "${stats.totalExercisesDone}",
-                                "الدقائق" to "${stats.totalMinutes}",
-                                "السعرات" to "${stats.totalCalories}"
+                                stringResource(R.string.reading_stat_streak) to "${stats.streakDays}",
+                                stringResource(R.string.ex_stat_exercises) to "${stats.totalExercisesDone}",
+                                stringResource(R.string.ex_stat_minutes) to "${stats.totalMinutes}",
+                                stringResource(R.string.ex_stat_calories) to "${stats.totalCalories}"
                             ).forEach { (lbl, valTxt) ->
                                 Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp, modifier = Modifier.weight(1f)) {
                                     Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text(valTxt, fontWeight = FontWeight.Black, fontSize = 16.sp, color = Purple700)
-                                        Text(lbl, fontSize = 10.sp, color = Emerald600, fontWeight = FontWeight.Bold)
+                                        Text(lbl, fontSize = 10.sp, color = Emerald600, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
@@ -438,7 +455,7 @@ fun ExercisesScreen(
                     item {
                         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("تقويم الشهر", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                                Text(stringResource(R.string.ex_calendar_month), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                                 val allDays = (1..daysInMonth).toList()
                                 allDays.chunked(7).forEach { week ->
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -468,7 +485,7 @@ fun ExercisesScreen(
                         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                                    Text("${p.name} (${p.level})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("${AppLocale.programName(context, p.name)} (${AppLocale.programLevel(context, p.level)})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     Text("$done / ${p.totalDays}", color = Emerald600, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
                                 Spacer(Modifier.height(6.dp))
@@ -488,16 +505,23 @@ fun ExercisesScreen(
 
 @Composable
 private fun ExerciseLibraryBrowser(allExercises: List<ExerciseEntry>) {
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
-    var selectedPart by remember { mutableStateOf("الكل") }
+    var selectedPart by remember { mutableStateOf("ALL") }
     var viewingEx by remember { mutableStateOf<ExerciseEntry?>(null) }
 
-    val parts = remember(allExercises) { listOf("الكل") + allExercises.map { it.bodyPart }.filter { it.isNotBlank() }.distinct().sorted() }
+    val parts = remember(allExercises) { listOf("ALL") + allExercises.map { it.bodyPart }.filter { it.isNotBlank() }.distinct().sorted() }
     val filtered = remember(allExercises, searchQuery, selectedPart) {
-        val q = searchQuery.trim().lowercase()
         allExercises.filter { ex ->
-            (selectedPart == "الكل" || ex.bodyPart == selectedPart) &&
-                (q.isEmpty() || ex.name.lowercase().contains(q) || ex.target.lowercase().contains(q) || ex.bodyPart.lowercase().contains(q))
+            (selectedPart == "ALL" || ex.bodyPart == selectedPart) &&
+                AppLocale.matchesBilingual(
+                    searchQuery,
+                    ex.name,
+                    ex.target,
+                    ex.bodyPart,
+                    AppLocale.exercisePartLabel(context, ex.target),
+                    AppLocale.exercisePartLabel(context, ex.bodyPart)
+                )
         }
     }
 
@@ -506,7 +530,7 @@ private fun ExerciseLibraryBrowser(allExercises: List<ExerciseEntry>) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("بحث بالاسم أو العضلة...", fontSize = 12.sp) },
+                placeholder = { Text(stringResource(R.string.ex_search_hint), fontSize = 12.sp) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Purple600) },
                 singleLine = true,
                 shape = CircleShape,
@@ -516,8 +540,9 @@ private fun ExerciseLibraryBrowser(allExercises: List<ExerciseEntry>) {
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 parts.forEach { p ->
                     val sel = p == selectedPart
+                    val pLabel = if (p == "ALL") stringResource(R.string.action_all) else AppLocale.exercisePartLabel(context, p)
                     Surface(shape = CircleShape, color = if (sel) Purple700 else MaterialTheme.colorScheme.surface, modifier = Modifier.clickable { selectedPart = p }) {
-                        Text(p, color = if (sel) White else MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        Text(pLabel, color = if (sel) White else MaterialTheme.colorScheme.onSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                     }
                 }
             }
@@ -535,9 +560,9 @@ private fun ExerciseLibraryBrowser(allExercises: List<ExerciseEntry>) {
                         AssetThumbnail(ex.imageAsset, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(Slate50))
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("${ex.bodyPart} • ${if (ex.use3d) "3D" else "GIF"}", fontSize = 10.sp, color = Emerald600, fontWeight = FontWeight.Bold)
+                            Text("${AppLocale.exercisePartLabel(context, ex.bodyPart)} • ${if (ex.use3d) "3D" else "GIF"}", fontSize = 10.sp, color = Emerald600, fontWeight = FontWeight.Bold)
                             Text(ex.name, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
-                            Text(ex.target, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(AppLocale.exercisePartLabel(context, ex.target), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -560,7 +585,7 @@ private fun ExerciseLibraryBrowser(allExercises: List<ExerciseEntry>) {
                     ex.steps.forEachIndexed { i, s -> Text("${i + 1}. $s", fontSize = 12.sp) }
                 }
             },
-            confirmButton = { TextButton(onClick = { viewingEx = null }) { Text("إغلاق") } }
+            confirmButton = { TextButton(onClick = { viewingEx = null }) { Text(stringResource(R.string.action_close)) } }
         )
     }
 }

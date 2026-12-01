@@ -5,12 +5,14 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.audio.RingtoneRepository
 import com.manara.studyorganizer.data.AthkarRepository
 import com.manara.studyorganizer.data.LocalPrefs
 import com.manara.studyorganizer.data.StudyDatabaseHelper
 import com.manara.studyorganizer.prayer.EgyptianPrayerEngine
 import com.manara.studyorganizer.prayer.PrayerAdjustment
+import com.manara.studyorganizer.utils.AppLocale
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -41,10 +43,12 @@ object AlarmScheduler {
     }
 
     fun rescheduleAll(context: Context) {
-        val appCtx = context.applicationContext
-        val db = StudyDatabaseHelper(appCtx)
-        val prefs = LocalPrefs(appCtx)
+        val rawCtx = context.applicationContext
+        val db = StudyDatabaseHelper(rawCtx)
+        val prefs = LocalPrefs(rawCtx)
         val profile = prefs.loadProfile()
+        val appCtx = AppLocale.localizedContext(rawCtx, profile.languageMode)
+        val isAr = AppLocale.resolveIsArabic(profile.languageMode)
         val now = Calendar.getInstance()
         val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
@@ -59,7 +63,7 @@ object AlarmScheduler {
             maghrib = db.getSectionSetting("prayers", "adj_maghrib", "0").toIntOrNull() ?: 0,
             isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
         )
-        val prayerTimes = EgyptianPrayerEngine.calculate(now, lat, lng, adj)
+        val prayerTimes = EgyptianPrayerEngine.calculate(now, lat, lng, adj, isArabic = isAr)
         val prayerSound = RingtoneRepository.getSoundForSection(appCtx, db, "prayers")
 
         prayerTimes.slots.forEachIndexed { idx, slot ->
@@ -68,9 +72,11 @@ object AlarmScheduler {
             if (enabled) {
                 val target = nextDailyCalendar(slot.minutesFromMidnight / 60, slot.minutesFromMidnight % 60)
                 val key = "prayer_${slot.key}_${dateFmt.format(target.time)}"
+                val pName = AppLocale.prayerName(appCtx, slot.key, slot.name)
                 scheduleExact(
                     appCtx, reqCode, target.timeInMillis, key,
-                    "صلاة ${slot.name}", "athkar_or_prayer", prayerSound, "مواقيت الصلاة"
+                    appCtx.getString(R.string.home_prayer_label, pName),
+                    "athkar_or_prayer", prayerSound, appCtx.getString(R.string.notif_reason_prayer)
                 )
             } else {
                 cancelExact(appCtx, reqCode)
@@ -102,13 +108,14 @@ object AlarmScheduler {
                 }
                 val target = nextDailyCalendar(startH, startM)
                 val targetDate = dateFmt.format(target.time)
+                val athkarTitle = AppLocale.athkarSectionTitle(appCtx, cfg.scheduleKey, cfg.labelAr)
                 scheduleExact(
                     appCtx, reqCode, target.timeInMillis,
                     "athkar_${cfg.scheduleKey}_$targetDate",
-                    cfg.labelAr,
+                    athkarTitle,
                     "athkar_session",
                     athkarSound,
-                    cfg.labelAr,
+                    athkarTitle,
                     subject = cfg.scheduleKey
                 )
             } else {
@@ -120,7 +127,7 @@ object AlarmScheduler {
                     val endCal = nextDailyCalendar(sunriseMin / 60, sunriseMin % 60)
                     scheduleAthkarWindowEnd(
                         appCtx, 251, endCal.timeInMillis,
-                        "morning", "أذكار الصباح", 24, dateFmt.format(endCal.time)
+                        "morning", cfg.labelAr, 24, dateFmt.format(endCal.time)
                     )
                 } else {
                     cancelAthkarWindowEnd(appCtx, 251)
@@ -130,7 +137,7 @@ object AlarmScheduler {
                     val endCal = nextDailyCalendar(maghribMin / 60, maghribMin % 60)
                     scheduleAthkarWindowEnd(
                         appCtx, 252, endCal.timeInMillis,
-                        "evening", "أذكار المساء", 23, dateFmt.format(endCal.time)
+                        "evening", cfg.labelAr, 23, dateFmt.format(endCal.time)
                     )
                 } else {
                     cancelAthkarWindowEnd(appCtx, 252)
@@ -144,12 +151,20 @@ object AlarmScheduler {
         val exMin = db.getSectionSetting("exercises", "alarm_min", "0").toIntOrNull() ?: 0
         if (db.getSectionSetting("exercises", "notify_enabled", "1") == "1") {
             val target = nextDailyCalendar(exHour, exMin)
-            scheduleExact(appCtx, 301, target.timeInMillis, "exercise_daily_${dateFmt.format(target.time)}", "تمرين اليوم", "exercise_today", exSound, "موعد التمرين اليومي")
+            scheduleExact(
+                appCtx, 301, target.timeInMillis, "exercise_daily_${dateFmt.format(target.time)}",
+                appCtx.getString(R.string.notif_title_ex_daily), "exercise_today", exSound,
+                appCtx.getString(R.string.notif_reason_ex_daily)
+            )
         } else cancelExact(appCtx, 301)
 
         if (db.getSectionSetting("exercises", "missed_reminder", "0") == "1") {
             val missedTarget = nextDailyCalendar((exHour + 3) % 24, exMin)
-            scheduleExact(appCtx, 302, missedTarget.timeInMillis, "exercise_missed_${dateFmt.format(missedTarget.time)}", "تذكير التمرين", "exercise_today", exSound, "تذكير يوم التمرين الفائت")
+            scheduleExact(
+                appCtx, 302, missedTarget.timeInMillis, "exercise_missed_${dateFmt.format(missedTarget.time)}",
+                appCtx.getString(R.string.notif_title_ex_missed), "exercise_today", exSound,
+                appCtx.getString(R.string.notif_reason_ex_missed)
+            )
         } else cancelExact(appCtx, 302)
 
         // 4. Schedule & Study Items
@@ -165,17 +180,22 @@ object AlarmScheduler {
                 target.add(Calendar.MINUTE, -preMinutes)
                 if (target.timeInMillis > System.currentTimeMillis()) {
                     val sound = item.customSound ?: defaultStudySound
-                    val shortTitle = if (item.type == "مذاكرة") "مذاكرة ${item.title}" else item.title
+                    val shortTitle = if (item.type == "مذاكرة") appCtx.getString(R.string.study_alarm_title, item.title) else item.title
                     val key = "sch_${item.id}_${dateFmt.format(target.time)}_${item.startHour24}_${item.startMinute}"
                     val tab = if (item.type == "مذاكرة") "home" else "schedule"
-                    scheduleExact(appCtx, reqCode, target.timeInMillis, key, shortTitle, tab, sound, "موعد ${item.type} (${item.day})", item.title)
+                    val reason = appCtx.getString(
+                        R.string.notif_reason_sch_item,
+                        AppLocale.scheduleType(appCtx, item.type),
+                        AppLocale.dayName(appCtx, item.day)
+                    )
+                    scheduleExact(appCtx, reqCode, target.timeInMillis, key, shortTitle, tab, sound, reason, item.title)
                 }
             } else {
                 cancelExact(appCtx, reqCode)
             }
         }
 
-        // 5. Reading Plans: Reading Alert ("قراءة: اسم الكتاب"), Verify Alert ("تحقق: اسم الكتاب"), Auto-Fail Timeout
+        // 5. Reading Plans: Reading Alert, Verify Alert, Auto-Fail Timeout
         val defaultBooksSound = RingtoneRepository.getSoundForSection(appCtx, db, "books")
         db.getReadingPlans().forEach { plan ->
             val baseCode = 4000 + (plan.id.hashCode() and 0x0FFF) * 3
@@ -190,10 +210,10 @@ object AlarmScheduler {
                 scheduleExact(
                     appCtx, readCode, readCal.timeInMillis,
                     "reading_start_${plan.id}_${readDateStr}_${plan.hour24}_${plan.minute}",
-                    "قراءة: ${plan.bookName}",
+                    appCtx.getString(R.string.notif_title_read, plan.bookName),
                     "books",
                     readSound,
-                    "موعد القراءة اليومي",
+                    appCtx.getString(R.string.notif_reason_read),
                     planId = plan.id
                 )
 
@@ -205,10 +225,10 @@ object AlarmScheduler {
                 scheduleExact(
                     appCtx, verifyCode, verifyCal.timeInMillis,
                     "reading_verify_${plan.id}_${verifyDateStr}_${plan.verifyDelayMinutes}",
-                    "تحقق: ${plan.bookName}",
+                    appCtx.getString(R.string.notif_title_verify, plan.bookName),
                     "reading_verify",
                     readSound,
-                    "إشعار التحقق من القراءة",
+                    appCtx.getString(R.string.notif_reason_verify),
                     planId = plan.id
                 )
 
@@ -229,13 +249,17 @@ object AlarmScheduler {
     }
 
     fun scheduleTestAlarmIn10Seconds(context: Context) {
-        val db = StudyDatabaseHelper(context)
-        val sound = RingtoneRepository.getSoundForSection(context, db, "schedule")
+        val locCtx = AppLocale.localizedContext(context)
+        val db = StudyDatabaseHelper(locCtx)
+        val sound = RingtoneRepository.getSoundForSection(locCtx, db, "schedule")
         val triggerAt = System.currentTimeMillis() + 10_000L
         scheduleExact(
-            context.applicationContext, 9999, triggerAt,
-            "test_alarm_${triggerAt}", "اختبار التنبيه", "settings",
-            sound, "اختبار يدوي بعد 10 ثوانٍ"
+            locCtx, 9999, triggerAt,
+            "test_alarm_${triggerAt}",
+            locCtx.getString(R.string.notif_title_test),
+            "settings",
+            sound,
+            locCtx.getString(R.string.notif_reason_test)
         )
     }
 

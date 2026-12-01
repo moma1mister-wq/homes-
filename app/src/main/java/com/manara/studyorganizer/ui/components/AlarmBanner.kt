@@ -22,9 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.alarm.ActiveAlarmUi
 import com.manara.studyorganizer.ui.theme.Emerald400
 import com.manara.studyorganizer.ui.theme.Emerald500
@@ -75,7 +77,7 @@ fun AlarmBanner(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald500)
                     ) {
-                        Text("إيقاف", color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.action_stop), color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

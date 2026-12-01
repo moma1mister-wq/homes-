@@ -46,10 +46,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.alarm.AlarmScheduler
 import com.manara.studyorganizer.data.StudyDatabaseHelper
 import com.manara.studyorganizer.ui.theme.Emerald100
@@ -59,6 +62,7 @@ import com.manara.studyorganizer.ui.theme.Purple600
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.Rose500
 import com.manara.studyorganizer.ui.theme.White
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.utils.TimeFormat12h
 import java.util.Calendar
 
@@ -66,13 +70,16 @@ import java.util.Calendar
 fun GeneralSettingsScreen(
     db: StudyDatabaseHelper,
     darkTheme: Boolean,
+    languageMode: String = AppLocale.MODE_SYSTEM,
     onToggleTheme: () -> Unit,
+    onChangeLanguage: (String) -> Unit = {},
     onOpenSectionSettings: (String) -> Unit,
     onOpenRingtones: () -> Unit,
     onLogout: () -> Unit
 ) {
     val context = LocalContext.current
-    var statsRange by remember { mutableIntStateOf(0) } // 0=يومي, 1=أسبوعي, 2=شهري
+    val isArabic = AppLocale.resolveIsArabic(languageMode)
+    var statsRange by remember { mutableIntStateOf(0) } // 0=daily, 1=weekly, 2=monthly
     var evals by remember { mutableStateOf(db.getEvaluations()) }
     var logs by remember { mutableStateOf(db.getNotificationLogs()) }
     var statusBanner by remember { mutableStateOf("") }
@@ -89,7 +96,7 @@ fun GeneralSettingsScreen(
                 context.contentResolver.openOutputStream(uri)?.use {
                     it.write(db.exportBackupJson().toByteArray(Charsets.UTF_8))
                 }
-                statusBanner = "تم تصدير النسخة الاحتياطية"
+                statusBanner = context.getString(R.string.settings_backup_done)
             } catch (_: Exception) {
             }
         }
@@ -105,7 +112,7 @@ fun GeneralSettingsScreen(
                 }
                 evals = db.getEvaluations()
                 AlarmScheduler.rescheduleAll(context)
-                statusBanner = "تم استيراد البيانات"
+                statusBanner = context.getString(R.string.settings_restore_done)
             } catch (_: Exception) {
             }
         }
@@ -137,15 +144,36 @@ fun GeneralSettingsScreen(
         item {
             Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("الإعدادات العامة", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(stringResource(R.string.settings_general_title), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Text("الوضع الداكن", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.settings_dark_mode), fontWeight = FontWeight.Bold)
                         Switch(checked = darkTheme, onCheckedChange = { onToggleTheme() })
                     }
-                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Text("اللغة", fontWeight = FontWeight.Bold)
-                        Surface(shape = CircleShape, color = Purple100) {
-                            Text("العربية (RTL)", color = Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.settings_language), fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                AppLocale.MODE_AR to stringResource(R.string.lang_arabic),
+                                AppLocale.MODE_EN to stringResource(R.string.lang_english),
+                                AppLocale.MODE_SYSTEM to stringResource(R.string.lang_system)
+                            ).forEach { (modeKey, modeLabel) ->
+                                val selected = languageMode == modeKey
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) Purple700 else Purple100,
+                                    modifier = Modifier.weight(1f).clickable { onChangeLanguage(modeKey) }
+                                ) {
+                                    Text(
+                                        modeLabel,
+                                        color = if (selected) White else Purple700,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                     if (statusBanner.isNotBlank()) {
@@ -159,21 +187,21 @@ fun GeneralSettingsScreen(
         item {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("إعدادات الأقسام المستقلة والنغمات", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text(stringResource(R.string.settings_sections_links), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                     Button(
                         onClick = onOpenRingtones,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("النغمات", color = White, fontWeight = FontWeight.Bold) }
+                    ) { Text(stringResource(R.string.settings_ringtones_btn), color = White, fontWeight = FontWeight.Bold) }
 
                     val links = listOf(
-                        "prayers" to "الصلوات",
-                        "schedule" to "الجدول",
-                        "quran" to "المصحف",
-                        "books" to "الكتب",
-                        "exercises" to "التمارين",
-                        "athkar" to "الأذكار"
+                        "prayers" to stringResource(R.string.settings_sec_prayers),
+                        "schedule" to stringResource(R.string.settings_sec_schedule),
+                        "quran" to stringResource(R.string.settings_sec_quran),
+                        "books" to stringResource(R.string.settings_sec_books),
+                        "exercises" to stringResource(R.string.settings_sec_exercises),
+                        "athkar" to stringResource(R.string.settings_sec_athkar)
                     )
                     links.chunked(2).forEach { pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -183,7 +211,7 @@ fun GeneralSettingsScreen(
                                     color = Purple100,
                                     modifier = Modifier.weight(1f).clickable { onOpenSectionSettings(key) }
                                 ) {
-                                    Text(label, color = Purple700, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(10.dp))
+                                    Text(label, color = Purple700, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(10.dp))
                                 }
                             }
                         }
@@ -197,18 +225,22 @@ fun GeneralSettingsScreen(
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        Text("إحصائيات الالتزام", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        Text(stringResource(R.string.settings_commitment_stats), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                         Text("$commitmentPct%", color = Emerald600, fontWeight = FontWeight.Black, fontSize = 18.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("يومي", "أسبوعي", "شهري").forEachIndexed { i, lbl ->
+                        listOf(
+                            stringResource(R.string.freq_daily),
+                            stringResource(R.string.freq_weekly),
+                            stringResource(R.string.range_monthly)
+                        ).forEachIndexed { i, lbl ->
                             val sel = statsRange == i
                             Surface(
                                 shape = CircleShape,
                                 color = if (sel) Purple700 else Purple100,
                                 modifier = Modifier.weight(1f).clickable { statsRange = i }
                             ) {
-                                Text(lbl, color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.padding(8.dp))
+                                Text(lbl, color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp))
                             }
                         }
                     }
@@ -235,7 +267,7 @@ fun GeneralSettingsScreen(
                             )
                         }
                     }
-                    Text("إجمالي التقييمات: ${rangeEvals.size} • المنجز: $doneCount", fontSize = 12.sp, color = Purple600, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.settings_evals_summary, rangeEvals.size, doneCount), fontSize = 12.sp, color = Purple600, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -244,46 +276,47 @@ fun GeneralSettingsScreen(
         item {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("الصلاحيات المطلوبة", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text(stringResource(R.string.settings_permissions), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    data class PermItem(val key: String, val name: String, val desc: String, val granted: Boolean)
                     listOf(
-                        Triple("الإشعارات", "إطلاق التنبيهات والبانر الصوتي", hasNotif),
-                        Triple("المنبهات الدقيقة", "انطلاق الأذان والمذاكرة في نفس اللحظة", hasExactAlarm),
-                        Triple("الموقع", "حساب مواقيت الصلاة المصرية أوفلاين", hasLocation),
-                        Triple("البطارية", "تجاهل تحسين البطارية للعمل والشاشة مغلقة", hasBatteryExemption)
-                    ).forEach { (name, desc, granted) ->
+                        PermItem("notif", stringResource(R.string.perm_notifications), stringResource(R.string.perm_notifications_desc), hasNotif),
+                        PermItem("exact", stringResource(R.string.perm_exact_alarms), stringResource(R.string.perm_exact_alarms_desc), hasExactAlarm),
+                        PermItem("loc", stringResource(R.string.perm_location), stringResource(R.string.perm_location_desc), hasLocation),
+                        PermItem("bat", stringResource(R.string.perm_battery), stringResource(R.string.perm_battery_desc), hasBatteryExemption)
+                    ).forEach { pItem ->
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text(desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(pItem.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(pItem.desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Surface(
                                 shape = CircleShape,
-                                color = if (granted) Emerald100 else Rose500.copy(alpha = 0.15f),
+                                color = if (pItem.granted) Emerald100 else Rose500.copy(alpha = 0.15f),
                                 modifier = Modifier.clickable {
-                                    when (name) {
-                                        "الإشعارات", "الموقع" -> {
+                                    when (pItem.key) {
+                                        "notif", "loc" -> {
                                             val reqs = buildList {
                                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
                                                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                                             }.toTypedArray()
                                             permLauncher.launch(reqs)
                                         }
-                                        "المنبهات الدقيقة" -> {
+                                        "exact" -> {
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                                                 context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                                                     data = Uri.parse("package:${context.packageName}")
                                                 })
                                             }
                                         }
-                                        "البطارية" -> {
+                                        "bat" -> {
                                             context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                                         }
                                     }
                                 }
                             ) {
                                 Text(
-                                    text = if (granted) "ممنوح" else "تفعيل",
-                                    color = if (granted) Emerald600 else Rose500,
+                                    text = stringResource(if (pItem.granted) R.string.action_granted else R.string.action_grant),
+                                    color = if (pItem.granted) Emerald600 else Rose500,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -302,12 +335,12 @@ fun GeneralSettingsScreen(
                     Button(
                         onClick = {
                             AlarmScheduler.scheduleTestAlarmIn10Seconds(context)
-                            statusBanner = "سيعمل التنبيه التجريبي بعد 10 ثوانٍ"
+                            statusBanner = context.getString(R.string.settings_test_alarm_msg)
                         },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                         modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) { Text("اختبار الإشعارات (10 ثوانٍ)", color = White, fontWeight = FontWeight.Bold) }
+                    ) { Text(stringResource(R.string.settings_test_alarm_btn), color = White, fontWeight = FontWeight.Bold) }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -315,13 +348,13 @@ fun GeneralSettingsScreen(
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Purple700),
                             modifier = Modifier.weight(1f)
-                        ) { Text("نسخ احتياطي", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text(stringResource(R.string.settings_backup), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                         Button(
                             onClick = { importLauncher.launch(arrayOf("application/json")) },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Purple100),
                             modifier = Modifier.weight(1f)
-                        ) { Text("استعادة", color = Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        ) { Text(stringResource(R.string.settings_restore), color = Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     }
 
                     Button(
@@ -329,7 +362,7 @@ fun GeneralSettingsScreen(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Rose500),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("تسجيل الخروج", color = White, fontWeight = FontWeight.Bold) }
+                    ) { Text(stringResource(R.string.settings_logout), color = White, fontWeight = FontWeight.Bold) }
                 }
             }
         }
@@ -342,16 +375,16 @@ fun GeneralSettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("سجل الإشعارات (${logs.size})", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Text(stringResource(R.string.settings_notif_log, logs.size), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                     Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { logs = db.getNotificationLogs() }) {
-                        Text("تحديث", color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                        Text(stringResource(R.string.action_refresh), color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                     }
                 }
             }
         }
         items(logs.take(25)) { log ->
             val cal = Calendar.getInstance().apply { timeInMillis = log.timestampMs }
-            val timeStr = TimeFormat12h.format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
+            val timeStr = TimeFormat12h.format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), isArabic)
             Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -360,7 +393,7 @@ fun GeneralSettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(log.title, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("${log.status} • ${log.reason}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${AppLocale.statusLabel(context, log.status)} • ${log.reason}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(timeStr, fontSize = 12.sp, color = Purple700, fontWeight = FontWeight.Bold)
                 }

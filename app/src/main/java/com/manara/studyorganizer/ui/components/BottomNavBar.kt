@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,16 +92,17 @@ fun BottomNavBar(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
+                        val tabTitle = stringResource(tab.titleRes)
                         Icon(
                             imageVector = tab.icon,
-                            contentDescription = tab.title,
+                            contentDescription = tabTitle,
                             tint = if (isSelected) White else Purple300,
                             modifier = Modifier.size(18.dp)
                         )
                     }
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = tab.title,
+                        text = stringResource(tab.titleRes),
                         color = textColor,
                         fontSize = 10.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,

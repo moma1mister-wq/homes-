@@ -3,14 +3,17 @@ package com.manara.studyorganizer.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.data.NotificationLogEntry
 import com.manara.studyorganizer.data.StudyDatabaseHelper
+import com.manara.studyorganizer.utils.AppLocale
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 class AthkarWindowEndReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val locCtx = AppLocale.localizedContext(context)
         val sessionKey = intent.getStringExtra("session_key") ?: return
         val titleAr = intent.getStringExtra("title_ar") ?: return
         val totalItems = intent.getIntExtra("total_items", 1)
@@ -26,11 +29,11 @@ class AthkarWindowEndReceiver : BroadcastReceiver() {
             db.logNotification(
                 NotificationLogEntry(
                     eventKey = eventKey,
-                    title = titleAr,
+                    title = AppLocale.athkarSectionTitle(locCtx, sessionKey, titleAr),
                     targetTab = "athkar_session",
                     soundPath = "",
                     status = "غير منجز تلقائياً",
-                    reason = "انتهى الوقت المحدد قبل إتمام الجلسة",
+                    reason = locCtx.getString(R.string.notif_reason_athkar_autofail),
                     timestampMs = System.currentTimeMillis()
                 )
             )

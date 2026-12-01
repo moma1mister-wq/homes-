@@ -47,11 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.data.RingtoneConfig
 import com.manara.studyorganizer.data.ScheduleItem
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.ui.theme.Emerald100
 import com.manara.studyorganizer.ui.theme.Emerald600
 import com.manara.studyorganizer.ui.theme.Purple100
@@ -87,19 +91,28 @@ fun ScheduleScreen(
     onStartStudy: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val context = LocalContext.current
+    val isArabic = AppLocale.resolveIsArabic(context)
     var selectedDay by remember { mutableStateOf(currentArabicDayName()) }
     var searchQuery by remember { mutableStateOf("") }
     var editingItem by remember { mutableStateOf<ScheduleItem?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
-    val filtered = remember(scheduleItems, selectedDay, selectedSection, searchQuery) {
+    val filtered = remember(scheduleItems, selectedDay, selectedSection, searchQuery, isArabic) {
         scheduleItems.filter { item ->
             val secOk = item.section == null || item.section == selectedSection
             if (!secOk) return@filter false
             if (searchQuery.isNotBlank()) {
-                ArabicNormalizer.matches(item.title, searchQuery) ||
-                    ArabicNormalizer.matches(item.location, searchQuery) ||
-                    ArabicNormalizer.matches(item.day, searchQuery)
+                AppLocale.matchesBilingual(
+                    searchQuery,
+                    item.title,
+                    item.location,
+                    AppLocale.locationLabel(context, item.location),
+                    item.day,
+                    AppLocale.dayName(context, item.day),
+                    item.type,
+                    AppLocale.scheduleType(context, item.type)
+                )
             } else {
                 item.day == selectedDay || item.frequency == "يومي"
             }
@@ -125,13 +138,13 @@ fun ScheduleScreen(
                     ) {
                         Column {
                             Text(
-                                text = "الجدول الدراسي",
+                                text = stringResource(R.string.schedule_title),
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "Level-2 ذكاء اصطناعي • سكشن $selectedSection",
+                                text = stringResource(R.string.schedule_subtitle, selectedSection),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Purple600
@@ -159,7 +172,7 @@ fun ScheduleScreen(
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
-                        placeholder = { Text("بحث في المواد والمهام...", fontSize = 13.sp) },
+                        placeholder = { Text(stringResource(R.string.schedule_search_hint), fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Purple600) },
                         singleLine = true,
                         shape = CircleShape,
@@ -185,7 +198,7 @@ fun ScheduleScreen(
                                 }
                             ) {
                                 Text(
-                                    text = day,
+                                    text = AppLocale.dayName(context, day),
                                     color = if (isSel) White else MaterialTheme.colorScheme.onSurface,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
@@ -218,7 +231,7 @@ fun ScheduleScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Surface(shape = CircleShape, color = Purple100) {
                                         Text(
-                                            text = item.type,
+                                            text = AppLocale.scheduleType(context, item.type),
                                             color = Purple700,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
@@ -227,7 +240,7 @@ fun ScheduleScreen(
                                     }
                                     Surface(shape = CircleShape, color = Emerald100) {
                                         Text(
-                                            text = item.frequency,
+                                            text = AppLocale.frequencyName(context, item.frequency),
                                             color = Emerald600,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
@@ -236,7 +249,7 @@ fun ScheduleScreen(
                                     }
                                 }
                                 Text(
-                                    text = "${TimeFormat12h.format(item.startHour24, item.startMinute)} - ${TimeFormat12h.format(item.endHour24, item.endMinute)}",
+                                    text = "${TimeFormat12h.format(item.startHour24, item.startMinute, isArabic)} - ${TimeFormat12h.format(item.endHour24, item.endMinute, isArabic)}",
                                     color = Purple700,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold
@@ -251,7 +264,7 @@ fun ScheduleScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${item.day} • ${item.location}",
+                                text = "${AppLocale.dayName(context, item.day)} • ${AppLocale.locationLabel(context, item.location)}",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -270,7 +283,7 @@ fun ScheduleScreen(
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = White, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("مذاكرة", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(stringResource(R.string.type_study), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,6 +356,8 @@ private fun ScheduleEditorDialog(
     onDismiss: () -> Unit,
     onSave: (ScheduleItem) -> Unit
 ) {
+    val context = LocalContext.current
+    val isArabic = AppLocale.resolveIsArabic(context)
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var location by remember { mutableStateOf(initial?.location ?: "مذاكرة") }
     var day by remember { mutableStateOf(initial?.day ?: defaultDay) }
@@ -363,7 +378,12 @@ private fun ScheduleEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "إضافة مادة / مهمة" else "تعديل العنصر", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                stringResource(if (initial == null) R.string.schedule_add_title else R.string.schedule_edit_title),
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -374,19 +394,19 @@ private fun ScheduleEditorDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("الاسم") },
+                    label = { Text(stringResource(R.string.schedule_field_name)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = location,
                     onValueChange = { location = it },
-                    label = { Text("المكان") },
+                    label = { Text(stringResource(R.string.schedule_field_location)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("اليوم", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.schedule_field_day), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     WEEK_DAYS.forEach { d ->
                         val sel = d == day
@@ -395,12 +415,12 @@ private fun ScheduleEditorDialog(
                             color = if (sel) Purple700 else Purple100,
                             modifier = Modifier.clickable { day = d }
                         ) {
-                            Text(d, color = if (sel) White else Purple700, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            Text(AppLocale.dayName(context, d), color = if (sel) White else Purple700, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
                     }
                 }
 
-                Text("التكرار", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.schedule_field_frequency), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("مرة واحدة", "يومي", "أسبوعي").forEach { f ->
                         val sel = f == frequency
@@ -409,12 +429,12 @@ private fun ScheduleEditorDialog(
                             color = if (sel) Emerald600 else Emerald100,
                             modifier = Modifier.clickable { frequency = f }
                         ) {
-                            Text(f, color = if (sel) White else Emerald600, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            Text(AppLocale.frequencyName(context, f), color = if (sel) White else Emerald600, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
                     }
                 }
 
-                Text("النوع", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.schedule_field_type), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("محاضرة", "سكشن", "مذاكرة", "أونلاين").forEach { t ->
                         val sel = t == type
@@ -423,14 +443,18 @@ private fun ScheduleEditorDialog(
                             color = if (sel) Purple700 else Purple100,
                             modifier = Modifier.clickable { type = t }
                         ) {
-                            Text(t, color = if (sel) White else Purple700, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            Text(AppLocale.scheduleType(context, t), color = if (sel) White else Purple700, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                         }
                     }
                 }
 
-                Text("السكشن", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.schedule_field_section), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(null to "الكل", 1 to "سكشن 1", 2 to "سكشن 2").forEach { (sec, lbl) ->
+                    listOf(
+                        null to stringResource(R.string.action_all),
+                        1 to stringResource(R.string.section_num, 1),
+                        2 to stringResource(R.string.section_num, 2)
+                    ).forEach { (sec, lbl) ->
                         val sel = sectionScope == sec
                         Surface(
                             shape = CircleShape,
@@ -444,10 +468,11 @@ private fun ScheduleEditorDialog(
 
                 // 12-hour Start Time Picker
                 TimePicker12hRow(
-                    label = "وقت البدء",
+                    label = stringResource(R.string.schedule_start_time),
                     hour12 = startHour12,
                     minute = startMinute,
                     isPm = startIsPm,
+                    isArabic = isArabic,
                     onHourChange = { startHour12 = it },
                     onMinuteChange = { startMinute = it },
                     onPmChange = { startIsPm = it }
@@ -455,23 +480,24 @@ private fun ScheduleEditorDialog(
 
                 // 12-hour End Time Picker
                 TimePicker12hRow(
-                    label = "وقت الانتهاء",
+                    label = stringResource(R.string.schedule_end_time),
                     hour12 = endHour12,
                     minute = endMinute,
                     isPm = endIsPm,
+                    isArabic = isArabic,
                     onHourChange = { endHour12 = it },
                     onMinuteChange = { endMinute = it },
                     onPmChange = { endIsPm = it }
                 )
 
-                Text("نغمة مخصصة (أولوية على القسم)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.schedule_custom_ringtone), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         shape = CircleShape,
                         color = if (customSound == null) Purple700 else Purple100,
                         modifier = Modifier.clickable { customSound = null }
                     ) {
-                        Text("افتراضي القسم", color = if (customSound == null) White else Purple700, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        Text(stringResource(R.string.schedule_section_default), color = if (customSound == null) White else Purple700, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                     }
                     availableRingtones.forEach { ring ->
                         val sel = customSound == ring.assetPath
@@ -511,11 +537,11 @@ private fun ScheduleEditorDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = Emerald600)
             ) {
-                Text("حفظ", color = White, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.action_save), color = White, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         }
     )
 }
@@ -526,37 +552,40 @@ private fun TimePicker12hRow(
     hour12: Int,
     minute: Int,
     isPm: Boolean,
+    isArabic: Boolean,
     onHourChange: (Int) -> Unit,
     onMinuteChange: (Int) -> Unit,
     onPmChange: (Boolean) -> Unit
 ) {
+    val amStr = TimeFormat12h.periodLabel(false, isArabic)
+    val pmStr = TimeFormat12h.periodLabel(true, isArabic)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            text = "$label: ${hour12.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')} ${if (isPm) "م" else "ص"}",
+            text = "$label: ${hour12.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')} ${TimeFormat12h.periodLabel(isPm, isArabic)}",
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = Purple700
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { onHourChange(if (hour12 >= 12) 1 else hour12 + 1) }) {
-                Text("+ ساعة", fontSize = 11.sp, color = Purple700, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                Text(stringResource(R.string.time_plus_hour), fontSize = 11.sp, color = Purple700, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
             }
             Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { onMinuteChange((minute + 5) % 60) }) {
-                Text("+5 د", fontSize = 11.sp, color = Purple700, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                Text(stringResource(R.string.time_plus_5m), fontSize = 11.sp, color = Purple700, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
             }
             Surface(
                 shape = CircleShape,
                 color = if (!isPm) Emerald600 else Purple100,
                 modifier = Modifier.clickable { onPmChange(false) }
             ) {
-                Text("ص", fontSize = 11.sp, color = if (!isPm) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                Text(amStr, fontSize = 11.sp, color = if (!isPm) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
             }
             Surface(
                 shape = CircleShape,
                 color = if (isPm) Emerald600 else Purple100,
                 modifier = Modifier.clickable { onPmChange(true) }
             ) {
-                Text("م", fontSize = 11.sp, color = if (isPm) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                Text(pmStr, fontSize = 11.sp, color = if (isPm) White else Purple700, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
             }
         }
     }

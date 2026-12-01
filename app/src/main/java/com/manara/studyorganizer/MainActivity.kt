@@ -23,8 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.alarm.AlarmPlaybackService
 import com.manara.studyorganizer.alarm.AlarmScheduler
 import com.manara.studyorganizer.alarm.AlarmStateHolder
@@ -146,7 +149,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            val isArabic = remember(profile.languageMode) { AppLocale.resolveIsArabic(profile.languageMode) }
+            val localizedCtx = remember(profile.languageMode) { AppLocale.localizedContext(this@MainActivity, profile.languageMode) }
+
+            CompositionLocalProvider(
+                LocalContext provides localizedCtx,
+                LocalConfiguration provides localizedCtx.resources.configuration,
+                LocalLayoutDirection provides if (isArabic) LayoutDirection.Rtl else LayoutDirection.Ltr
+            ) {
                 StudyOrganizerTheme(darkTheme = profile.darkTheme) {
                     if (!profile.isLoggedIn) {
                         LoginScreen(
@@ -305,10 +315,17 @@ class MainActivity : ComponentActivity() {
                                                 NavTab.SETTINGS -> GeneralSettingsScreen(
                                                     db = db,
                                                     darkTheme = profile.darkTheme,
+                                                    languageMode = profile.languageMode,
                                                     onToggleTheme = {
                                                         val updated = profile.copy(darkTheme = !profile.darkTheme)
                                                         prefs.saveProfile(updated)
                                                         profile = updated
+                                                    },
+                                                    onChangeLanguage = { newMode ->
+                                                        val updated = profile.copy(languageMode = newMode)
+                                                        prefs.saveProfile(updated)
+                                                        profile = updated
+                                                        AlarmScheduler.rescheduleAll(applicationContext)
                                                     },
                                                     onOpenSectionSettings = { key -> subScreen = "sec:$key" },
                                                     onOpenRingtones = { subScreen = "ringtones" },

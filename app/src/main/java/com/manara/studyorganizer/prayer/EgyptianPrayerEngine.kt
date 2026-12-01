@@ -1,7 +1,11 @@
 package com.manara.studyorganizer.prayer
 
+import android.content.Context
+import com.manara.studyorganizer.R
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.utils.TimeFormat12h
 import java.util.Calendar
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan
@@ -41,7 +45,8 @@ object EgyptianPrayerEngine {
         lng: Double = 31.2357,
         adj: PrayerAdjustment = PrayerAdjustment(),
         methodFajrAngle: Double = 19.5,
-        methodIshaAngle: Double = 17.5
+        methodIshaAngle: Double = 17.5,
+        isArabic: Boolean = Locale.getDefault().language == "ar"
     ): DailyPrayerTimes {
         val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
         val tzOffsetHours = (cal.timeZone.getOffset(cal.timeInMillis) / 3600000.0)
@@ -89,11 +94,11 @@ object EgyptianPrayerEngine {
         val ishaMin = norm(solarNoon + ishaHa, adj.isha)
 
         val slots = listOf(
-            PrayerSlot("fajr", "الفجر", fajrMin, TimeFormat12h.formatTotalMinutes(fajrMin)),
-            PrayerSlot("dhuhr", "الظهر", dhuhrMin, TimeFormat12h.formatTotalMinutes(dhuhrMin)),
-            PrayerSlot("asr", "العصر", asrMin, TimeFormat12h.formatTotalMinutes(asrMin)),
-            PrayerSlot("maghrib", "المغرب", maghribMin, TimeFormat12h.formatTotalMinutes(maghribMin)),
-            PrayerSlot("isha", "العشاء", ishaMin, TimeFormat12h.formatTotalMinutes(ishaMin))
+            PrayerSlot("fajr", "الفجر", fajrMin, TimeFormat12h.formatTotalMinutes(fajrMin, isArabic)),
+            PrayerSlot("dhuhr", "الظهر", dhuhrMin, TimeFormat12h.formatTotalMinutes(dhuhrMin, isArabic)),
+            PrayerSlot("asr", "العصر", asrMin, TimeFormat12h.formatTotalMinutes(asrMin, isArabic)),
+            PrayerSlot("maghrib", "المغرب", maghribMin, TimeFormat12h.formatTotalMinutes(maghribMin, isArabic)),
+            PrayerSlot("isha", "العشاء", ishaMin, TimeFormat12h.formatTotalMinutes(ishaMin, isArabic))
         )
 
         val nowMin = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
@@ -106,16 +111,22 @@ object EgyptianPrayerEngine {
 
         return DailyPrayerTimes(
             slots = slots,
-            sunrise = TimeFormat12h.formatTotalMinutes(sunriseMin),
+            sunrise = TimeFormat12h.formatTotalMinutes(sunriseMin, isArabic),
             sunriseMinutes = sunriseMin,
             nextPrayer = nextSlot,
             minutesRemaining = rem
         )
     }
 
-    fun formatCountdown(minutesRemaining: Int): String {
+    fun formatCountdown(minutesRemaining: Int, ctx: Context? = null): String {
         val h = floor(minutesRemaining / 60.0).toInt()
         val m = minutesRemaining % 60
-        return if (h > 0) "$h س $m د" else "$m د"
+        if (ctx != null) {
+            val locCtx = AppLocale.localizedContext(ctx)
+            return if (h > 0) locCtx.getString(R.string.prayers_countdown_hm, h, m)
+            else locCtx.getString(R.string.prayers_countdown_m, m)
+        }
+        val isAr = Locale.getDefault().language == "ar"
+        return if (h > 0) (if (isAr) "$h س $m د" else "$h h $m m") else (if (isAr) "$m د" else "$m m")
     }
 }

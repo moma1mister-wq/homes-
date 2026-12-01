@@ -17,6 +17,7 @@ import android.os.VibratorManager
 import com.manara.studyorganizer.MainActivity
 import com.manara.studyorganizer.R
 import com.manara.studyorganizer.audio.NativeAudioPlayer
+import com.manara.studyorganizer.utils.AppLocale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -75,7 +76,8 @@ class AlarmPlaybackService : Service() {
             return START_NOT_STICKY
         }
 
-        val title = intent?.getStringExtra(EXTRA_TITLE)?.trim().orEmpty().ifEmpty { "تنبيه" }
+        val locCtx = AppLocale.localizedContext(this)
+        val title = intent?.getStringExtra(EXTRA_TITLE)?.trim().orEmpty().ifEmpty { locCtx.getString(R.string.notif_default_title) }
         val targetTab = intent?.getStringExtra(EXTRA_TARGET_TAB) ?: "home"
         val soundPath = intent?.getStringExtra(EXTRA_SOUND_PATH).orEmpty()
         val subject = intent?.getStringExtra(EXTRA_SUBJECT)
@@ -111,6 +113,7 @@ class AlarmPlaybackService : Service() {
     }
 
     private fun buildNotification(title: String, openPi: PendingIntent, stopPi: PendingIntent): Notification {
+        val locCtx = AppLocale.localizedContext(this)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
         } else {
@@ -125,16 +128,17 @@ class AlarmPlaybackService : Service() {
             .setAutoCancel(true)
             .setContentIntent(openPi)
             .setFullScreenIntent(openPi, true)
-            .addAction(Notification.Action.Builder(null, "إيقاف", stopPi).build())
+            .addAction(Notification.Action.Builder(null, locCtx.getString(R.string.action_stop), stopPi).build())
             .build()
     }
 
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val locCtx = AppLocale.localizedContext(this)
             val nm = getSystemService(NotificationManager::class.java)
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "منبه تطبيق تنظيم دراسي",
+                locCtx.getString(R.string.notif_channel_name),
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 setSound(null, null)

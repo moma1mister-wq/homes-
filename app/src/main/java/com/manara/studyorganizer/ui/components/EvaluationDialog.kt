@@ -30,9 +30,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.ui.theme.Emerald600
 import com.manara.studyorganizer.ui.theme.Purple100
 import com.manara.studyorganizer.ui.theme.Purple700
@@ -56,9 +58,9 @@ fun EvaluationDialog(
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Text(
                     when (type) {
-                        "exercise" -> "تقييم التمرين"
-                        "athkar" -> "تقييم الأذكار"
-                        else -> "تقييم المذاكرة"
+                        "exercise" -> stringResource(R.string.eval_exercise)
+                        "athkar" -> stringResource(R.string.eval_athkar)
+                        else -> stringResource(R.string.eval_study)
                     },
                     fontSize = 13.sp,
                     color = Purple700,
@@ -93,7 +95,7 @@ fun EvaluationDialog(
                         modifier = Modifier.weight(1f).clickable { completed = true }
                     ) {
                         Text(
-                            "أنجزت",
+                            stringResource(R.string.eval_completed),
                             color = if (completed) White else Purple700,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.height(42.dp).fillMaxWidth().let { it },
@@ -106,7 +108,7 @@ fun EvaluationDialog(
                         modifier = Modifier.weight(1f).clickable { completed = false }
                     ) {
                         Text(
-                            "لم أنجز",
+                            stringResource(R.string.eval_not_completed),
                             color = if (!completed) White else Purple700,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.height(42.dp).fillMaxWidth(),
@@ -118,7 +120,7 @@ fun EvaluationDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("ملاحظة اختيارية") },
+                    label = { Text(stringResource(R.string.eval_note_hint)) },
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -130,11 +132,11 @@ fun EvaluationDialog(
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = Purple700)
             ) {
-                Text("حفظ التقييم", color = White, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.eval_save), color = White, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("لاحقاً") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_later)) }
         }
     )
 }

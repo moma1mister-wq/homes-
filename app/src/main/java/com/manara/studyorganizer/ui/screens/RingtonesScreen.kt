@@ -34,9 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.manara.studyorganizer.R
+import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.audio.NativeAudioPlayer
 import com.manara.studyorganizer.audio.RingtoneRepository
 import com.manara.studyorganizer.data.RingtoneConfig
@@ -54,7 +57,8 @@ fun RingtonesScreen(
     onRingtonesUpdated: () -> Unit
 ) {
     val context = LocalContext.current
-    var configs by remember { mutableStateOf(RingtoneRepository.getEffectiveRingtones(context, db)) }
+    val isArabic = AppLocale.resolveIsArabic(context)
+    var configs by remember(isArabic) { mutableStateOf(RingtoneRepository.getEffectiveRingtones(context, db)) }
     val allAssets = remember { RingtoneRepository.discoverAudioAssets(context) }
     val unmapped = remember(allAssets) { allAssets.filter { it.matchedSectionKey == null } }
 
@@ -98,12 +102,12 @@ fun RingtonesScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("إدارة النغمات", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(stringResource(R.string.ringtones_title), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
                     TextButton(onClick = {
                         NativeAudioPlayer.stop()
                         onBack()
                     }) {
-                        Text("رجوع", fontWeight = FontWeight.Bold, color = Purple700)
+                        Text(stringResource(R.string.action_back), fontWeight = FontWeight.Bold, color = Purple700)
                     }
                 }
             }
@@ -143,7 +147,12 @@ fun RingtonesScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = if (isPlaying) Emerald600 else Purple100),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text(if (isPlaying) "إيقاف" else "تجربة", color = if (isPlaying) White else Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (isPlaying) stringResource(R.string.action_stop) else stringResource(R.string.ringtones_test),
+                                color = if (isPlaying) White else Purple700,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                         Button(
                             onClick = { pickingForSection = cfg },
@@ -151,7 +160,7 @@ fun RingtonesScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = Purple700),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Text("تغيير", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.ringtones_change), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -167,7 +176,7 @@ fun RingtonesScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text("نغمات غير مربوطة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.ringtones_unmapped), fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(8.dp))
                         unmapped.forEach { audio ->
                             Text(audio.filename, fontSize = 13.sp, color = Purple600)
@@ -182,7 +191,7 @@ fun RingtonesScreen(
     if (target != null) {
         AlertDialog(
             onDismissRequest = { pickingForSection = null },
-            title = { Text("اختيار نغمة: ${target.sectionLabel}", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.ringtones_pick_title, target.sectionLabel), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     allAssets.forEach { audio ->
@@ -208,12 +217,12 @@ fun RingtonesScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("اختيار ملف صوتي من الجهاز", color = White, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.ringtones_pick_device), color = White, fontWeight = FontWeight.Bold)
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { pickingForSection = null }) { Text("إغلاق") }
+                TextButton(onClick = { pickingForSection = null }) { Text(stringResource(R.string.action_close)) }
             }
         )
     }

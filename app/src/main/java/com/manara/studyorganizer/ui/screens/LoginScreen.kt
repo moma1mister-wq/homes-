@@ -38,10 +38,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.data.UserProfile
 import com.manara.studyorganizer.ui.theme.Indigo600
 import com.manara.studyorganizer.ui.theme.Purple100
@@ -62,8 +64,9 @@ fun LoginScreen(
     onSubmitAuth: (username: String, password: String, section: Int, isRegister: Boolean) -> Boolean,
     onLoginSuccess: (UserProfile) -> Unit
 ) {
+    val defaultUser = stringResource(R.string.default_username)
     var isRegister by remember { mutableStateOf(false) }
-    var username by remember { mutableStateOf("طالب الأزهر") }
+    var username by remember { mutableStateOf(defaultUser) }
     var password by remember { mutableStateOf("123456") }
     var section by remember { mutableIntStateOf(1) }
     var authError by remember { mutableStateOf(false) }
@@ -106,13 +109,13 @@ fun LoginScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "تطبيق تنظيم دراسي",
+                        text = stringResource(R.string.app_name),
                         fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Slate900
                     )
                     Text(
-                        text = "جامعة الأزهر • كلية الحاسبات والذكاء الاصطناعي",
+                        text = stringResource(R.string.university_subtitle),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Purple700
@@ -201,7 +204,7 @@ fun LoginScreen(
                     if (authError) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "بيانات الدخول غير صحيحة",
+                            text = stringResource(R.string.auth_error),
                             color = Rose500,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
@@ -231,7 +234,7 @@ fun LoginScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "سكشن $sec",
+                                    text = stringResource(R.string.section_num, sec),
                                     color = if (selected) Purple700 else Slate500,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
@@ -248,7 +251,7 @@ fun LoginScreen(
                             if (ok) {
                                 onLoginSuccess(
                                     UserProfile(
-                                        username = username.ifBlank { "طالب الأزهر" },
+                                        username = username.ifBlank { defaultUser },
                                         isLoggedIn = true,
                                         section = section,
                                         darkTheme = false

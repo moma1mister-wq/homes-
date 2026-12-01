@@ -52,6 +52,7 @@ object ExercisesRepository {
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             val stepsArr = o.optJSONArray("steps")
+                ?: o.optJSONObject("steps")?.let { it.optJSONArray("en") ?: it.optJSONArray("ar") }
             val steps = if (stepsArr != null) {
                 (0 until stepsArr.length()).map { stepsArr.getString(it) }
             } else emptyList()

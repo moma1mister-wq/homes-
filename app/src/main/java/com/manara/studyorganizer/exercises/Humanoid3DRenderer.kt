@@ -28,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import com.manara.studyorganizer.R
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -451,7 +453,11 @@ fun Humanoid3DViewport(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("أمام" to 0f, "جنب" to 90f, "خلف" to 180f).forEach { (lbl, angle) ->
+                listOf(
+                    stringResource(R.string.ex_view_front) to 0f,
+                    stringResource(R.string.ex_view_side) to 90f,
+                    stringResource(R.string.ex_view_back) to 180f
+                ).forEach { (lbl, angle) ->
                     val sel = kotlin.math.abs(yawDeg - angle) < 20f
                     Surface(
                         shape = CircleShape,

@@ -3,15 +3,18 @@ package com.manara.studyorganizer.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.manara.studyorganizer.R
 import com.manara.studyorganizer.data.NotificationLogEntry
 import com.manara.studyorganizer.data.ReadingDailyLog
 import com.manara.studyorganizer.data.StudyDatabaseHelper
+import com.manara.studyorganizer.utils.AppLocale
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 class ReadingAutoFailReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val locCtx = AppLocale.localizedContext(context)
         val planId = intent.getStringExtra("plan_id") ?: return
         val bookName = intent.getStringExtra("book_name") ?: return
         val requiredPages = intent.getIntExtra("required_pages", 1)
@@ -40,11 +43,11 @@ class ReadingAutoFailReceiver : BroadcastReceiver() {
             db.logNotification(
                 NotificationLogEntry(
                     eventKey = eventKey,
-                    title = "انتهاء مهلة التحقق: $bookName",
+                    title = locCtx.getString(R.string.notif_title_read_autofail, bookName),
                     targetTab = "books_log",
                     soundPath = "",
                     status = "غير منجز تلقائياً",
-                    reason = "لم يتم رفع صور خلال المهلة المحددة",
+                    reason = locCtx.getString(R.string.notif_reason_read_autofail),
                     timestampMs = System.currentTimeMillis()
                 )
             )
