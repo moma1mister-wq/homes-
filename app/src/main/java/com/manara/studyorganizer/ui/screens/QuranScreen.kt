@@ -1,14 +1,20 @@
 package com.manara.studyorganizer.ui.screens
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,103 +25,80 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DonutLarge
 import androidx.compose.material.icons.rounded.FormatListBulleted
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.manara.studyorganizer.data.QuranMetaBundle
 import com.manara.studyorganizer.data.QuranRepository
+import com.manara.studyorganizer.data.QuranSearchResult
 import com.manara.studyorganizer.data.StudyDatabaseHelper
+import com.manara.studyorganizer.quran.MushafPageRenderer
 import com.manara.studyorganizer.ui.theme.Emerald600
 import com.manara.studyorganizer.ui.theme.Purple100
-import com.manara.studyorganizer.ui.theme.Purple600
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.White
+import com.manara.studyorganizer.utils.ArabicNormalizer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private val FrameBlue = Color(0xFF1D4ED8)
-private val FramePink = Color(0xFFEC4899)
-private val FrameGold = Color(0xFFC5A059)
-private val MushafPaperLight = Color(0xFFFFFDF5)
-private val MushafPaperDark = Color(0xFF1A1625)
-
-private fun toArabicDigits(num: Int): String {
-    val map = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
-    return num.toString().map { map[it - '0'] }.joinToString("")
-}
-
-private fun buildTajweedAnnotatedVerse(
-    text: String,
-    ayahNum: Int,
-    tajweedEnabled: Boolean,
-    inkColor: Color
-) = buildAnnotatedString {
-    if (!tajweedEnabled) {
-        append(text)
-    } else {
-        var i = 0
-        while (i < text.length) {
-            val ch = text[i]
-            val next = text.getOrNull(i + 1)
-            val color = when {
-                // Maddah / Superscript Alef (Madd rules)
-                ch == '\u0653' || ch == '\u0670' || next == '\u0653' -> Color(0xFFDC2626)
-                // Ghunnah (Noon/Meem Mushaddadah)
-                (ch == 'ن' || ch == 'م') && next == '\u0651' -> Color(0xFF059669)
-                // Qalqalah letters with Sukun
-                (ch in listOf('ق', 'ط', 'ب', 'ج', 'د')) && (next == '\u0652' || next == '\u06E1') -> Color(0xFF2563EB)
-                else -> inkColor
-            }
-            withStyle(SpanStyle(color = color)) {
-                append(ch)
-            }
-            i++
-        }
-    }
-    append(" ")
-    withStyle(SpanStyle(color = FrameGold, fontWeight = FontWeight.Bold)) {
-        append("﴿${toArabicDigits(ayahNum)}﴾ ")
-    }
-}
+private val IndexTealDark = Color(0xFF0A4D46)
+private val IndexActiveHighlightLight = Color(0xFFF5E9C8)
+private val IndexActiveHighlightDark = Color(0xFF392B4F)
+private val IndexBadgeBgLight = Color(0xFFEAF0F3)
 
 @Composable
 fun QuranScreen(
@@ -123,10 +106,10 @@ fun QuranScreen(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
-    val bundle = remember { QuranRepository.load(context) }
+    val meta = remember { QuranRepository.loadMeta(context) }
     val savedPage = remember { db.getSectionSetting("quran", "last_page", "1").toIntOrNull()?.coerceIn(1, 604) ?: 1 }
     var nightMode by remember { mutableStateOf(db.getSectionSetting("quran", "night_mode", "0") == "1") }
-    val fontSizeSp = remember { db.getSectionSetting("quran", "font_size", "20").toIntOrNull()?.coerceIn(15, 32) ?: 20 }
+    val tajweedEnabled = remember { db.getSectionSetting("quran", "tajweed", "0") == "1" }
 
     val pagerState = rememberPagerState(initialPage = savedPage - 1, pageCount = { 604 })
     val scope = rememberCoroutineScope()
@@ -135,27 +118,51 @@ fun QuranScreen(
     var showSearch by remember { mutableStateOf(false) }
     var bookmarks by remember { mutableStateOf(db.getQuranBookmarks()) }
 
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panX by remember { mutableFloatStateOf(0f) }
+    var panY by remember { mutableFloatStateOf(0f) }
+
     LaunchedEffect(pagerState.currentPage) {
-        db.setSectionSetting("quran", "last_page", (pagerState.currentPage + 1).toString())
+        val pageNum = pagerState.currentPage + 1
+        db.setSectionSetting("quran", "last_page", pageNum.toString())
+        zoomScale = 1f
+        panX = 0f
+        panY = 0f
+    }
+
+    // Performance Requirement [5]: Pre-load & pre-render ONLY current +/- 1 adjacent pages in background
+    LaunchedEffect(pagerState.currentPage, nightMode, tajweedEnabled) {
+        val center = pagerState.currentPage + 1
+        withContext(Dispatchers.Default) {
+            listOf(center, center - 1, center + 1)
+                .filter { it in 1..604 }
+                .forEach { pg ->
+                    val data = QuranRepository.getPageData(context, pg)
+                    MushafPageRenderer.renderPage(context, data, meta, nightMode, tajweedEnabled)
+                }
+        }
     }
 
     val currentPageNum = pagerState.currentPage + 1
     val isBookmarked = bookmarks.any { (it["page"] as? Int) == currentPageNum }
+    val currentSurahId = remember(currentPageNum) {
+        QuranRepository.getPageData(context, currentPageNum).primarySurahId
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Top Toolbar
+        // Compact Top Toolbar
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 4.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -166,7 +173,7 @@ fun QuranScreen(
                         modifier = Modifier.clickable { showIndex = true }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Rounded.FormatListBulleted, contentDescription = null, tint = White, modifier = Modifier.size(16.dp))
@@ -206,9 +213,10 @@ fun QuranScreen(
                                         db.deleteQuranBookmark(it["id"] as Long)
                                     }
                                 } else {
-                                    val firstV = bundle.pageMap[currentPageNum]?.firstOrNull()
-                                    val sName = bundle.surahs.firstOrNull { it.id == firstV?.surah }?.name ?: ""
-                                    db.addQuranBookmark(firstV?.surah ?: 1, firstV?.ayah ?: 1, currentPageNum, "سورة $sName • ص $currentPageNum")
+                                    val pData = QuranRepository.getPageData(context, currentPageNum)
+                                    val firstTok = pData.lines.values.firstOrNull()?.words?.firstOrNull()
+                                    val sName = meta.surahs.firstOrNull { it.id == (firstTok?.surah ?: pData.primarySurahId) }?.name.orEmpty()
+                                    db.addQuranBookmark(firstTok?.surah ?: 1, firstTok?.ayah ?: 1, currentPageNum, "سورة $sName • ص $currentPageNum")
                                 }
                                 bookmarks = db.getQuranBookmarks()
                             },
@@ -255,164 +263,74 @@ fun QuranScreen(
             }
         }
 
-        // 604-Page Horizontal Pager
-        HorizontalPager(
-            state = pagerState,
+        // Full-Page Aspect-Fitted 604-Page Horizontal Pager (Zero Vertical Scroll!)
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 4.dp)
-        ) { pageIdx ->
-            val pageNumber = pageIdx + 1
-            val pageVerses = bundle.pageMap[pageNumber].orEmpty()
-            val primarySurahId = pageVerses.firstOrNull()?.surah ?: 1
-            val primarySurah = bundle.surahs.firstOrNull { it.id == primarySurahId }
-            val juzNum = pageVerses.firstOrNull()?.juz ?: 1
-            val hizbNum = pageVerses.firstOrNull()?.hizb ?: 1
-
-            val paperColor = if (nightMode) MushafPaperDark else MushafPaperLight
-            val inkColor = if (nightMode) Color(0xFFE9E2F8) else Color(0xFF1F1633)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(paperColor)
-            ) {
-                // Blue & Pink Madani Ornamental Frame
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val m1 = 8.dp.toPx()
-                    val m2 = 14.dp.toPx()
-                    drawRoundRect(
-                        color = FrameBlue,
-                        topLeft = Offset(m1, m1),
-                        size = Size(size.width - 2 * m1, size.height - 2 * m1),
-                        cornerRadius = CornerRadius(18.dp.toPx()),
-                        style = Stroke(width = 3.dp.toPx())
-                    )
-                    drawRoundRect(
-                        color = FramePink,
-                        topLeft = Offset(m2, m2),
-                        size = Size(size.width - 2 * m2, size.height - 2 * m2),
-                        cornerRadius = CornerRadius(14.dp.toPx()),
-                        style = Stroke(width = 1.6.dp.toPx())
-                    )
-                    // Corner Rosettes
-                    listOf(
-                        Offset(m2 + 6.dp.toPx(), m2 + 6.dp.toPx()),
-                        Offset(size.width - m2 - 6.dp.toPx(), m2 + 6.dp.toPx()),
-                        Offset(m2 + 6.dp.toPx(), size.height - m2 - 6.dp.toPx()),
-                        Offset(size.width - m2 - 6.dp.toPx(), size.height - m2 - 6.dp.toPx())
-                    ).forEach { center ->
-                        drawCircle(color = FrameBlue, radius = 5.dp.toPx(), center = center)
-                        drawCircle(color = FramePink, radius = 2.5.dp.toPx(), center = center)
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 1,
+                userScrollEnabled = zoomScale <= 1.03f,
+                modifier = Modifier.fillMaxSize()
+            ) { pageIdx ->
+                val pageNum = pageIdx + 1
+                MushafSinglePageSlot(
+                    pageNum = pageNum,
+                    meta = meta,
+                    nightMode = nightMode,
+                    tajweedEnabled = tajweedEnabled,
+                    zoomScale = if (pagerState.currentPage == pageIdx) zoomScale else 1f,
+                    panX = if (pagerState.currentPage == pageIdx) panX else 0f,
+                    panY = if (pagerState.currentPage == pageIdx) panY else 0f,
+                    onTransform = { scaleDelta, panDelta ->
+                        val nextScale = (zoomScale * scaleDelta).coerceIn(1f, 2.6f)
+                        zoomScale = nextScale
+                        if (nextScale <= 1.03f) {
+                            zoomScale = 1f
+                            panX = 0f
+                            panY = 0f
+                        } else {
+                            panX += panDelta.x
+                            panY += panDelta.y
+                        }
+                    },
+                    onDoubleTapReset = {
+                        if (zoomScale > 1.03f) {
+                            zoomScale = 1f
+                            panX = 0f
+                            panY = 0f
+                        } else {
+                            zoomScale = 1.65f
+                        }
                     }
-                }
+                )
+            }
 
-                Column(
+            if (zoomScale > 1.03f) {
+                Surface(
+                    shape = CircleShape,
+                    color = Purple700.copy(alpha = 0.92f),
+                    shadowElevation = 6.dp,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 24.dp, vertical = 20.dp)
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 12.dp)
+                        .clickable {
+                            zoomScale = 1f
+                            panX = 0f
+                            panY = 0f
+                        }
                 ) {
-                    // Top Surah & Juz Header
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = "سورة ${primarySurah?.name.orEmpty()}",
-                            color = FrameBlue,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Surface(shape = CircleShape, color = FramePink.copy(alpha = 0.14f)) {
-                            Text(
-                                text = "الحزب ${toArabicDigits(hizbNum)}",
-                                color = FramePink,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                        Text(
-                            text = "الجزء ${toArabicDigits(juzNum)}",
-                            color = FrameBlue,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Verses Flow
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val groupedBySurah = pageVerses.groupBy { it.surah }
-                        groupedBySurah.forEach { (sId, sVerses) ->
-                            val sMeta = bundle.surahs.firstOrNull { it.id == sId }
-                            if (sVerses.firstOrNull()?.ayah == 1) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = FrameBlue.copy(alpha = 0.10f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "سورة ${sMeta?.name.orEmpty()}",
-                                        color = FrameBlue,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(vertical = 6.dp)
-                                    )
-                                }
-                                if (sId != 1 && sId != 9) {
-                                    Text(
-                                        text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
-                                        color = FramePink,
-                                        fontSize = (fontSizeSp - 1).sp,
-                                        fontFamily = FontFamily.Serif,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-
-                            val annotated = buildAnnotatedString {
-                                sVerses.forEach { v ->
-                                    append(buildTajweedAnnotatedVerse(v.text, v.ayah, true, inkColor))
-                                }
-                            }
-                            Text(
-                                text = annotated,
-                                color = inkColor,
-                                fontSize = fontSizeSp.sp,
-                                lineHeight = (fontSizeSp * 1.75f).sp,
-                                fontFamily = FontFamily.Serif,
-                                textAlign = TextAlign.Justify
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    // Bottom Page Number Medallion
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Surface(
-                            shape = CircleShape,
-                            color = FrameBlue.copy(alpha = 0.12f)
-                        ) {
-                            Text(
-                                text = toArabicDigits(pageNumber),
-                                color = FrameBlue,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)
-                            )
-                        }
+                        Icon(Icons.Rounded.ZoomOutMap, contentDescription = null, tint = White, modifier = Modifier.size(16.dp))
+                        Text("العودة للصفحة الكاملة", color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -420,109 +338,40 @@ fun QuranScreen(
     }
 
     if (showIndex) {
-        var idxTab by remember { mutableIntStateOf(0) }
-        AlertDialog(
-            onDismissRequest = { showIndex = false },
-            title = { Text("فهرس المصحف", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(modifier = Modifier.height(400.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("السور", "الأجزاء", "الأحزاب", "العلامات").forEachIndexed { idx, lbl ->
-                            val sel = idxTab == idx
-                            Surface(
-                                shape = CircleShape,
-                                color = if (sel) Purple700 else Purple100,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { idxTab = idx }
-                            ) {
-                                Text(lbl, color = if (sel) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp))
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        when (idxTab) {
-                            0 -> items(bundle.surahs) { s ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .clickable {
-                                            scope.launch { pagerState.scrollToPage(s.startPage - 1) }
-                                            showIndex = false
-                                        }
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("${s.id}. ${s.name} (${s.type})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("ص ${s.startPage}", color = Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                            }
-                            1 -> items(bundle.juzs) { j ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .clickable {
-                                            scope.launch { pagerState.scrollToPage(j.page - 1) }
-                                            showIndex = false
-                                        }
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("الجزء ${j.id}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("ص ${j.page}", color = Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                            }
-                            2 -> items(bundle.hizbs) { h ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .clickable {
-                                            scope.launch { pagerState.scrollToPage(h.page - 1) }
-                                            showIndex = false
-                                        }
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("الحزب ${h.id}", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("ص ${h.page}", color = Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                            }
-                            else -> items(bookmarks) { bm ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .clickable {
-                                            val pg = (bm["page"] as? Int) ?: 1
-                                            scope.launch { pagerState.scrollToPage(pg - 1) }
-                                            showIndex = false
-                                        }
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(bm["label"].toString(), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("فتح", color = Emerald600, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
+        MushafIndexDialog(
+            meta = meta,
+            activeSurahId = currentSurahId,
+            bookmarks = bookmarks,
+            onDeleteBookmark = { id ->
+                db.deleteQuranBookmark(id)
+                bookmarks = db.getQuranBookmarks()
             },
-            confirmButton = { TextButton(onClick = { showIndex = false }) { Text("إغلاق") } }
+            onSelectPage = { targetPage ->
+                scope.launch { pagerState.scrollToPage((targetPage - 1).coerceIn(0, 603)) }
+                showIndex = false
+            },
+            onDismiss = { showIndex = false }
         )
     }
 
     if (showSearch) {
         var q by remember { mutableStateOf("") }
-        val results = remember(q) { QuranRepository.search(bundle, q) }
+        var results by remember { mutableStateOf<List<QuranSearchResult>>(emptyList()) }
+        var searching by remember { mutableStateOf(false) }
+
+        LaunchedEffect(q) {
+            if (q.isBlank()) {
+                results = emptyList()
+                searching = false
+            } else {
+                searching = true
+                results = withContext(Dispatchers.Default) {
+                    QuranRepository.search(context, meta, q)
+                }
+                searching = false
+            }
+        }
+
         AlertDialog(
             onDismissRequest = { showSearch = false },
             title = { Text("بحث في المصحف", fontWeight = FontWeight.Bold) },
@@ -531,33 +380,39 @@ fun QuranScreen(
                     OutlinedTextField(
                         value = q,
                         onValueChange = { q = it },
-                        placeholder = { Text("كلمة، سورة، 2:255، ص 50، جزء 3، حزب 5", fontSize = 12.sp) },
+                        placeholder = { Text("كلمة، سورة، 20:1، ص 312، جزء 16، حزب 32", fontSize = 12.sp) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(results) { v ->
-                            val sName = bundle.surahs.firstOrNull { it.id == v.surah }?.name.orEmpty()
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .clickable {
-                                        scope.launch { pagerState.scrollToPage(v.page - 1) }
-                                        showSearch = false
-                                    }
-                                    .padding(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                    if (searching) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp), color = Purple700)
+                        }
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(results) { v ->
+                                val sName = meta.surahs.firstOrNull { it.id == v.surah }?.name.orEmpty()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                        .clickable {
+                                            scope.launch { pagerState.scrollToPage((v.page - 1).coerceIn(0, 603)) }
+                                            showSearch = false
+                                        }
+                                        .padding(10.dp)
                                 ) {
-                                    Text("سورة $sName (${v.surah}:${v.ayah})", color = Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    Text("ص ${v.page}", color = Emerald600, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("سورة $sName (${v.surah}:${v.ayah})", color = Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text("ص ${v.page}", color = Emerald600, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
+                                    Text(v.text, fontSize = 13.sp, maxLines = 2)
                                 }
-                                Text(v.text, fontSize = 13.sp, maxLines = 2)
                             }
                         }
                     }
@@ -565,5 +420,468 @@ fun QuranScreen(
             },
             confirmButton = { TextButton(onClick = { showSearch = false }) { Text("إغلاق") } }
         )
+    }
+}
+
+@Composable
+private fun MushafSinglePageSlot(
+    pageNum: Int,
+    meta: QuranMetaBundle,
+    nightMode: Boolean,
+    tajweedEnabled: Boolean,
+    zoomScale: Float,
+    panX: Float,
+    panY: Float,
+    onTransform: (scaleDelta: Float, panDelta: androidx.compose.ui.geometry.Offset) -> Unit,
+    onDoubleTapReset: () -> Unit
+) {
+    val context = LocalContext.current
+    val initialCached = remember(pageNum, nightMode, tajweedEnabled) {
+        MushafPageRenderer.getCachedBitmap(pageNum, nightMode, tajweedEnabled)
+    }
+    val renderedBitmap by produceState<ImageBitmap?>(
+        initialValue = initialCached,
+        pageNum, nightMode, tajweedEnabled
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.Default) {
+                val data = QuranRepository.getPageData(context, pageNum)
+                MushafPageRenderer.renderPage(context, data, meta, nightMode, tajweedEnabled)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .pointerInput(pageNum) {
+                detectTapGestures(onDoubleTap = { onDoubleTapReset() })
+            }
+            .pointerInput(pageNum, zoomScale > 1.03f) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount >= 2 || zoomScale > 1.03f) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            if (zoomChange != 1f || panChange != androidx.compose.ui.geometry.Offset.Zero) {
+                                onTransform(zoomChange, panChange)
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        val bmp = renderedBitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = "صفحة $pageNum",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .aspectRatio(682f / 1024f, matchHeightConstraintsFirst = true)
+                    .clip(RoundedCornerShape(14.dp))
+                    .graphicsLayer(
+                        scaleX = zoomScale,
+                        scaleY = zoomScale,
+                        translationX = panX,
+                        translationY = panY
+                    )
+            )
+        } else {
+            CircularProgressIndicator(color = Purple700, modifier = Modifier.size(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun MushafIndexDialog(
+    meta: QuranMetaBundle,
+    activeSurahId: Int,
+    bookmarks: List<Map<String, Any>>,
+    onDeleteBookmark: (Long) -> Unit,
+    onSelectPage: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var idxTab by remember { mutableIntStateOf(0) } // 0=سورة, 1=جزء, 2=حزب, 3=العلامات
+    var searchQuery by remember { mutableStateOf("") }
+
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.3f
+    val headerTitle = when (idxTab) {
+        0 -> "فهرس السور"
+        1 -> "فهرس الأجزاء"
+        2 -> "فهرس الأحزاب"
+        else -> "العلامات المرجعية"
+    }
+    val searchPlaceholder = when (idxTab) {
+        0 -> "اكتب اسم السورة أو رقمها أو مكية/مدنية"
+        1 -> "اكتب رقم الجزء أو اسم السورة..."
+        2 -> "اكتب رقم الحزب أو اسم السورة..."
+        else -> "ابحث في العلامات المرجعية..."
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Deep Teal Header matching Reference Image 3
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(IndexTealDark)
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.clickable { onDismiss() }
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "رجوع",
+                                tint = White,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Text(headerTitle, color = White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+
+                    TextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(searchPlaceholder, fontSize = 13.sp, color = Color.Gray) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Color.Gray) },
+                        singleLine = true,
+                        shape = CircleShape,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = White,
+                            unfocusedContainerColor = White,
+                            focusedTextColor = Color(0xFF111827),
+                            unfocusedTextColor = Color(0xFF111827),
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Count Header Strip
+                val filteredSurahs = remember(searchQuery, meta) {
+                    val q = searchQuery.trim()
+                    if (q.isEmpty()) meta.surahs
+                    else {
+                        val nq = ArabicNormalizer.normalize(q)
+                        meta.surahs.filter {
+                            it.norm.contains(nq) ||
+                                it.id.toString() == q ||
+                                ArabicNormalizer.normalize(it.type).contains(nq)
+                        }
+                    }
+                }
+                val filteredJuzs = remember(searchQuery, meta) {
+                    val q = searchQuery.trim()
+                    if (q.isEmpty()) meta.juzs
+                    else {
+                        val nq = ArabicNormalizer.normalize(q)
+                        meta.juzs.filter { j ->
+                            val sName = meta.surahs.firstOrNull { it.id == j.surah }?.norm.orEmpty()
+                            j.id.toString() == q || "الجزء ${j.id}".contains(q) || sName.contains(nq)
+                        }
+                    }
+                }
+                val filteredHizbs = remember(searchQuery, meta) {
+                    val q = searchQuery.trim()
+                    if (q.isEmpty()) meta.hizbs
+                    else {
+                        val nq = ArabicNormalizer.normalize(q)
+                        meta.hizbs.filter { h ->
+                            val sName = meta.surahs.firstOrNull { it.id == h.surah }?.norm.orEmpty()
+                            h.id.toString() == q || "الحزب ${h.id}".contains(q) || sName.contains(nq)
+                        }
+                    }
+                }
+                val filteredBookmarks = remember(searchQuery, bookmarks) {
+                    val q = searchQuery.trim()
+                    if (q.isEmpty()) bookmarks
+                    else bookmarks.filter { ArabicNormalizer.matches(it["label"].toString(), q) }
+                }
+
+                val countLabel = when (idxTab) {
+                    0 -> "${filteredSurahs.size} سورة"
+                    1 -> "${filteredJuzs.size} جزء"
+                    2 -> "${filteredHizbs.size} حزب"
+                    else -> "${filteredBookmarks.size} علامة"
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Text(
+                        countLabel,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Index Rows matching Reference Image 3
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(bottom = 12.dp)
+                ) {
+                    when (idxTab) {
+                        0 -> items(filteredSurahs, key = { it.id }) { s ->
+                            val isActive = s.id == activeSurahId
+                            val rowBg = when {
+                                isActive && !isDark -> IndexActiveHighlightLight
+                                isActive && isDark -> IndexActiveHighlightDark
+                                else -> MaterialTheme.colorScheme.surface
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(rowBg)
+                                    .clickable { onSelectPage(s.startPage) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isActive) IndexTealDark.copy(alpha = 0.14f) else IndexBadgeBgLight),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "${s.id}",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = if (isActive) IndexTealDark else Color(0xFF1F2937)
+                                        )
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "سُورَةُ ${s.name}",
+                                            fontFamily = FontFamily.Serif,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 19.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "${s.type} وعدد آياتها ${s.count}",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isActive) Color(0xFFE7D6A8) else IndexBadgeBgLight
+                                    ) {
+                                        Text(
+                                            text = "صفحة ${s.startPage}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isActive) Color(0xFF785513) else Color(0xFF475569),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+
+                                    Icon(
+                                        Icons.Rounded.ChevronLeft,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            }
+                        }
+
+                        1 -> items(filteredJuzs, key = { it.id }) { j ->
+                            val sName = meta.surahs.firstOrNull { it.id == j.surah }?.name.orEmpty()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .clickable { onSelectPage(j.page) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(IndexBadgeBgLight),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("${j.id}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color(0xFF1F2937))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("الجزء ${j.id}", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                                        Text("سورة $sName • آية ${j.ayah}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Surface(shape = CircleShape, color = IndexBadgeBgLight) {
+                                        Text("صفحة ${j.page}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                    }
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                }
+                                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            }
+                        }
+
+                        2 -> items(filteredHizbs, key = { it.id }) { h ->
+                            val sName = meta.surahs.firstOrNull { it.id == h.surah }?.name.orEmpty()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .clickable { onSelectPage(h.page) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(IndexBadgeBgLight),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("${h.id}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = Color(0xFF1F2937))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("الحزب ${h.id}", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                                        Text("سورة $sName • آية ${h.ayah}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Surface(shape = CircleShape, color = IndexBadgeBgLight) {
+                                        Text("صفحة ${h.page}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                    }
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                }
+                                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            }
+                        }
+
+                        else -> items(filteredBookmarks) { bm ->
+                            val pg = (bm["page"] as? Int) ?: 1
+                            val id = (bm["id"] as? Long) ?: 0L
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .clickable { onSelectPage(pg) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Icon(Icons.Rounded.Bookmark, contentDescription = null, tint = Emerald600)
+                                        Text(bm["label"].toString(), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Surface(shape = CircleShape, color = IndexBadgeBgLight) {
+                                            Text("صفحة $pg", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                        }
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = "حذف",
+                                            tint = Color.Gray,
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clickable { onDeleteBookmark(id) }
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Tab Bar matching Reference Image 3 (سورة | جزء | حزب + العلامات)
+                Surface(
+                    shadowElevation = 10.dp,
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val tabs = listOf(
+                            Triple(0, "سورة", Icons.Rounded.MenuBook),
+                            Triple(1, "جزء", Icons.Rounded.Layers),
+                            Triple(2, "حزب", Icons.Rounded.DonutLarge),
+                            Triple(3, "العلامات", Icons.Rounded.Bookmark)
+                        )
+                        tabs.forEach { (idx, lbl, icon) ->
+                            val selected = idxTab == idx
+                            val tint = if (selected) IndexTealDark else MaterialTheme.colorScheme.onSurfaceVariant
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        idxTab = idx
+                                        searchQuery = ""
+                                    }
+                                    .padding(vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(icon, contentDescription = lbl, tint = tint, modifier = Modifier.size(22.dp))
+                                Text(
+                                    text = lbl,
+                                    color = tint,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

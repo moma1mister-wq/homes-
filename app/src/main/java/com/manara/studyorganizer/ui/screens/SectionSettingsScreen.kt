@@ -208,29 +208,23 @@ fun SectionSettingsScreen(
 
             "quran" -> {
                 item {
-                    var fontSp by remember { mutableIntStateOf(db.getSectionSetting("quran", "font_size", "20").toIntOrNull() ?: 20) }
                     var night by remember { mutableStateOf(db.getSectionSetting("quran", "night_mode", "0") == "1") }
+                    var tajweed by remember { mutableStateOf(db.getSectionSetting("quran", "tajweed", "0") == "1") }
                     var bms by remember { mutableStateOf(db.getQuranBookmarks()) }
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                                Text("حجم الخط: $fontSp", fontWeight = FontWeight.Bold)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
-                                        fontSp = (fontSp - 2).coerceAtLeast(16)
-                                        db.setSectionSetting("quran", "font_size", fontSp.toString())
-                                    }) { Text("-", color = Purple700, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
-                                    Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
-                                        fontSp = (fontSp + 2).coerceAtMost(30)
-                                        db.setSectionSetting("quran", "font_size", fontSp.toString())
-                                    }) { Text("+", color = Purple700, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
-                                }
-                            }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                                 Text("الوضع الليلي للمصحف", fontWeight = FontWeight.Bold)
                                 Switch(checked = night, onCheckedChange = {
                                     night = it
                                     db.setSectionSetting("quran", "night_mode", if (it) "1" else "0")
+                                })
+                            }
+                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                                Text("تلوين أحكام التجويد", fontWeight = FontWeight.Bold)
+                                Switch(checked = tajweed, onCheckedChange = {
+                                    tajweed = it
+                                    db.setSectionSetting("quran", "tajweed", if (it) "1" else "0")
                                 })
                             }
                             Text("العلامات المرجعية (${bms.size})", fontWeight = FontWeight.Bold)
