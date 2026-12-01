@@ -51,6 +51,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,7 +77,10 @@ import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.Rose500
 import com.manara.studyorganizer.ui.theme.Slate50
 import com.manara.studyorganizer.ui.theme.White
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -116,22 +120,19 @@ fun WorkoutPlayerScreen(
     onExit: () -> Unit
 ) {
     val context = LocalContext.current
-    val defaultSpeed = remember {
-        when (db.getSectionSetting("exercises", "default_speed", "")) {
-            "slow" -> 0.65f
-            "fast" -> 1.45f
-            "normal" -> 1.0f
-            else -> when (program.level) {
-                "مبتدئ" -> 0.75f
-                "متوسط" -> 1.0f
-                "متقدم" -> 1.2f
-                else -> 1.4f
-            }
+    val scope = rememberCoroutineScope()
+    val fallbackSpeed = remember(program.level) {
+        when (program.level) {
+            "مبتدئ" -> 0.75f
+            "متوسط" -> 1.0f
+            "متقدم" -> 1.2f
+            else -> 1.4f
         }
     }
-    val customRestSetting = remember { db.getSectionSetting("exercises", "rest_seconds", "0").toIntOrNull() ?: 0 }
-    val soundOnRep = remember { db.getSectionSetting("exercises", "rep_sound", "1") == "1" }
-    val vibOnRep = remember { db.getSectionSetting("exercises", "rep_vib", "1") == "1" }
+    var customRestSetting by remember { mutableIntStateOf(0) }
+    var soundOnRep by remember { mutableStateOf(true) }
+    var vibOnRep by remember { mutableStateOf(true) }
+    var isSavingResult by remember { mutableStateOf(false) }
 
     val toneGen = remember {
         try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 75) } catch (_: Exception) { null }
@@ -144,8 +145,27 @@ fun WorkoutPlayerScreen(
     var readyCountdown by remember { mutableIntStateOf(5) }
     var currentIdx by remember { mutableIntStateOf(0) }
     var isPaused by remember { mutableStateOf(false) }
-    var speedMultiplier by remember { mutableFloatStateOf(defaultSpeed) }
+    var speedMultiplier by remember { mutableFloatStateOf(fallbackSpeed) }
     var showHowToDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(program.id) {
+        val loaded = withContext(Dispatchers.IO) {
+            val sp = when (db.getSectionSetting("exercises", "default_speed", "")) {
+                "slow" -> 0.65f
+                "fast" -> 1.45f
+                "normal" -> 1.0f
+                else -> fallbackSpeed
+            }
+            val rest = db.getSectionSetting("exercises", "rest_seconds", "0").toIntOrNull() ?: 0
+            val sound = db.getSectionSetting("exercises", "rep_sound", "1") == "1"
+            val vib = db.getSectionSetting("exercises", "rep_vib", "1") == "1"
+            listOf(sp, rest, sound, vib)
+        }
+        speedMultiplier = loaded[0] as Float
+        customRestSetting = loaded[1] as Int
+        soundOnRep = loaded[2] as Boolean
+        vibOnRep = loaded[3] as Boolean
+    }
 
     // Per-exercise state
     val slots = day.items
@@ -537,24 +557,31 @@ fun WorkoutPlayerScreen(
                             }
 
                             Button(
+                                enabled = !isSavingResult,
                                 onClick = {
+                                    isSavingResult = true
                                     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                                    db.markProgramDayCompleted(program.id, day.day, today)
-                                    db.insertExerciseWorkoutLog(
-                                        ExerciseWorkoutLog(
-                                            id = "exlog_${System.currentTimeMillis()}",
-                                            programId = program.id,
-                                            programName = program.name,
-                                            level = program.level,
-                                            dayNumber = day.day,
-                                            exercisesCount = completedExercisesCount,
-                                            durationSec = totalElapsedSec.coerceAtLeast(30),
-                                            calories = estCalories,
-                                            dateStr = today,
-                                            timestampMs = System.currentTimeMillis()
+                                    val title = "${AppLocale.programName(context, program.name)} - ${context.getString(R.string.ex_day_num, day.day)}"
+                                    scope.launch(Dispatchers.IO) {
+                                        db.markProgramDayCompleted(program.id, day.day, today)
+                                        db.insertExerciseWorkoutLog(
+                                            ExerciseWorkoutLog(
+                                                id = "exlog_${System.currentTimeMillis()}",
+                                                programId = program.id,
+                                                programName = program.name,
+                                                level = program.level,
+                                                dayNumber = day.day,
+                                                exercisesCount = completedExercisesCount,
+                                                durationSec = totalElapsedSec.coerceAtLeast(30),
+                                                calories = estCalories,
+                                                dateStr = today,
+                                                timestampMs = System.currentTimeMillis()
+                                            )
                                         )
-                                    )
-                                    onFinishAndEvaluate("${AppLocale.programName(context, program.name)} - ${context.getString(R.string.ex_day_num, day.day)}")
+                                        withContext(Dispatchers.Main) {
+                                            onFinishAndEvaluate(title)
+                                        }
+                                    }
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(containerColor = Emerald600),

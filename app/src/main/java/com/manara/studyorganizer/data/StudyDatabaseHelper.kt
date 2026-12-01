@@ -9,7 +9,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class StudyDatabaseHelper(context: Context) :
-    SQLiteOpenHelper(context, "study_organizer.db", null, 4) {
+    SQLiteOpenHelper(context.applicationContext, "study_organizer.db", null, 5) {
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        try {
+            db.enableWriteAheadLogging()
+        } catch (_: Exception) {
+        }
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -103,6 +111,7 @@ class StudyDatabaseHelper(context: Context) :
         createReadingTables(db)
         createExerciseTables(db)
         createAthkarTables(db)
+        createIndexes(db)
         seedInitialSchedule(db)
     }
 
@@ -116,6 +125,20 @@ class StudyDatabaseHelper(context: Context) :
         if (oldVersion < 4) {
             createAthkarTables(db)
         }
+        if (oldVersion < 5) {
+            createIndexes(db)
+        }
+    }
+
+    private fun createIndexes(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_sec_settings ON section_settings(section_key, setting_key)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_triggered_key ON triggered_events(event_key)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_eval_ts ON evaluations(timestamp_ms)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_notif_id ON notification_logs(id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_athkar_items_sec ON athkar_items(section_key, item_order)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_verified_pages_book ON verified_reading_pages(book_norm, page_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_reading_logs_plan ON reading_daily_logs(plan_id, date_str)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_schedule_day ON schedule_items(day, section)")
     }
 
     private fun createAthkarTables(db: SQLiteDatabase) {

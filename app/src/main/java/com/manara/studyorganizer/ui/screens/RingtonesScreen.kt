@@ -27,9 +27,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +51,9 @@ import com.manara.studyorganizer.ui.theme.Purple100
 import com.manara.studyorganizer.ui.theme.Purple600
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.White
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun RingtonesScreen(
@@ -57,10 +62,20 @@ fun RingtonesScreen(
     onRingtonesUpdated: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isArabic = AppLocale.resolveIsArabic(context)
-    var configs by remember(isArabic) { mutableStateOf(RingtoneRepository.getEffectiveRingtones(context, db)) }
-    val allAssets = remember { RingtoneRepository.discoverAudioAssets(context) }
+    var configs by remember(isArabic) { mutableStateOf<List<RingtoneConfig>>(emptyList()) }
+    var allAssets by remember { mutableStateOf<List<com.manara.studyorganizer.audio.DiscoveredAudio>>(emptyList()) }
     val unmapped = remember(allAssets) { allAssets.filter { it.matchedSectionKey == null } }
+
+    LaunchedEffect(isArabic) {
+        val (loadedConfigs, loadedAssets) = withContext(Dispatchers.IO) {
+            RingtoneRepository.getEffectiveRingtones(context, db) to
+                RingtoneRepository.discoverAudioAssets(context)
+        }
+        configs = loadedConfigs
+        allAssets = loadedAssets
+    }
 
     var pickingForSection by remember { mutableStateOf<RingtoneConfig?>(null) }
     var playingKey by remember { mutableStateOf<String?>(null) }
@@ -76,9 +91,14 @@ fun RingtonesScreen(
                 )
             } catch (_: Exception) {
             }
-            RingtoneRepository.saveSectionRingtone(db, sec.sectionKey, uri.toString(), true)
-            configs = RingtoneRepository.getEffectiveRingtones(context, db)
-            onRingtonesUpdated()
+            scope.launch(Dispatchers.IO) {
+                RingtoneRepository.saveSectionRingtone(db, sec.sectionKey, uri.toString(), true)
+                val updated = RingtoneRepository.getEffectiveRingtones(context, db)
+                withContext(Dispatchers.Main) {
+                    configs = updated
+                    onRingtonesUpdated()
+                }
+            }
         }
         pickingForSection = null
     }

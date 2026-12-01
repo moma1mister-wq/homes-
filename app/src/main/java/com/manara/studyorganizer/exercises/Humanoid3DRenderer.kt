@@ -373,6 +373,8 @@ fun Humanoid3DViewport(
     val t = ((1f - cos(phase * 2f * PI.toFloat())) * 0.5f).coerceIn(0f, 1f)
     val currentPose = lerpPose(startPose, endPose, t)
 
+    val drawQueue = remember { ArrayList<DrawItem>(32) }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(24.dp))
@@ -414,8 +416,8 @@ fun Humanoid3DViewport(
 
             val (bones, headPos) = buildArticulatedBones(currentPose)
 
-            // Depth-sort all bones + head by Z (painter's algorithm)
-            val drawQueue = mutableListOf<DrawItem>()
+            // Depth-sort all bones + head by Z (reusing pre-allocated list to avoid GC churn)
+            drawQueue.clear()
             bones.forEach { b ->
                 val (p1, z1) = project(b.p1)
                 val (p2, z2) = project(b.p2)

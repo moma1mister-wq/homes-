@@ -22,6 +22,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,8 @@ import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.White
 import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.utils.TimeFormat12h
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -112,7 +115,7 @@ fun SectionSettingsScreen(
                                     modifier = Modifier.fillMaxWidth().clickable {
                                         method = k
                                         db.setSectionSetting("prayers", "method", k)
-                                        AlarmScheduler.rescheduleAll(context)
+                                        AlarmScheduler.rescheduleAllAsync(context)
                                     }
                                 ) {
                                     Text(lbl, color = if (sel) White else Purple700, modifier = Modifier.padding(12.dp), fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -139,18 +142,18 @@ fun SectionSettingsScreen(
                                         Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                             adj -= 1
                                             db.setSectionSetting("prayers", "adj_$pk", adj.toString())
-                                            AlarmScheduler.rescheduleAll(context)
+                                            AlarmScheduler.rescheduleAllAsync(context)
                                         }) { Text("-", color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
                                         Text(stringResource(R.string.prayers_min_unit, adj), fontWeight = FontWeight.Bold)
                                         Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                             adj += 1
                                             db.setSectionSetting("prayers", "adj_$pk", adj.toString())
-                                            AlarmScheduler.rescheduleAll(context)
+                                            AlarmScheduler.rescheduleAllAsync(context)
                                         }) { Text("+", color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
                                         Switch(checked = enabled, onCheckedChange = {
                                             enabled = it
                                             db.setSectionSetting("prayers", "notify_$pk", if (it) "1" else "0")
-                                            AlarmScheduler.rescheduleAll(context)
+                                            AlarmScheduler.rescheduleAllAsync(context)
                                         })
                                     }
                                 }
@@ -175,7 +178,7 @@ fun SectionSettingsScreen(
                                     Surface(shape = CircleShape, color = if (sel) Purple700 else Purple100, modifier = Modifier.weight(1f).clickable {
                                         sec = s
                                         onSectionChanged(s)
-                                        AlarmScheduler.rescheduleAll(context)
+                                        AlarmScheduler.rescheduleAllAsync(context)
                                     }) {
                                         Text(stringResource(R.string.section_num, s), color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(10.dp))
                                     }
@@ -186,7 +189,7 @@ fun SectionSettingsScreen(
                                 Switch(checked = notify, onCheckedChange = {
                                     notify = it
                                     db.setSectionSetting("schedule", "notify_enabled", if (it) "1" else "0")
-                                    AlarmScheduler.rescheduleAll(context)
+                                    AlarmScheduler.rescheduleAllAsync(context)
                                 })
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -196,7 +199,7 @@ fun SectionSettingsScreen(
                                         Surface(shape = CircleShape, color = if (preMin == m) Emerald600 else Purple100, modifier = Modifier.clickable {
                                             preMin = m
                                             db.setSectionSetting("schedule", "pre_alert_minutes", m.toString())
-                                            AlarmScheduler.rescheduleAll(context)
+                                            AlarmScheduler.rescheduleAllAsync(context)
                                         }) {
                                             Text("$m", color = if (preMin == m) White else Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold)
                                         }
@@ -255,11 +258,19 @@ fun SectionSettingsScreen(
                 item {
                     var scrollDir by remember { mutableStateOf(db.getSectionSetting("books", "scroll_direction", "horizontal")) }
                     var zoom by remember { mutableStateOf(db.getSectionSetting("books", "default_zoom", "1.0")) }
-                    val storedMb = remember { String.format(java.util.Locale.US, "%.2f MB", BooksRepository.calculateStoredBooksMb(context)) }
-                    val storedCount = remember { BooksRepository.countDownloadedBooks(context) }
+                    var storedMb by remember { mutableStateOf("...") }
+                    var storedCount by remember { mutableIntStateOf(0) }
                     var plans by remember { mutableStateOf(db.getReadingPlans()) }
                     var savedBooks by remember { mutableStateOf(db.getBooksWithSavedVerifiedPages()) }
                     val activePlan = plans.firstOrNull()
+                    LaunchedEffect(Unit) {
+                        val (mb, cnt) = withContext(Dispatchers.IO) {
+                            String.format(java.util.Locale.US, "%.2f MB", BooksRepository.calculateStoredBooksMb(context)) to
+                                BooksRepository.countDownloadedBooks(context)
+                        }
+                        storedMb = mb
+                        storedCount = cnt
+                    }
 
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
@@ -321,7 +332,7 @@ fun SectionSettingsScreen(
                                                     verifyDelay = m
                                                     db.upsertReadingPlan(activePlan.copy(verifyDelayMinutes = m))
                                                     plans = db.getReadingPlans()
-                                                    AlarmScheduler.rescheduleAll(context)
+                                                    AlarmScheduler.rescheduleAllAsync(context)
                                                 }) { Text(stringResource(R.string.books_min_short, m), color = if (verifyDelay == m) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                                             }
                                         }
@@ -335,7 +346,7 @@ fun SectionSettingsScreen(
                                                     autoFail = m
                                                     db.upsertReadingPlan(activePlan.copy(autoFailMinutes = m))
                                                     plans = db.getReadingPlans()
-                                                    AlarmScheduler.rescheduleAll(context)
+                                                    AlarmScheduler.rescheduleAllAsync(context)
                                                 }) { Text(stringResource(R.string.books_hour_short, m / 60), color = if (autoFail == m) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
                                             }
                                         }
@@ -412,7 +423,7 @@ fun SectionSettingsScreen(
                                 Switch(checked = notify, onCheckedChange = {
                                     notify = it
                                     db.setSectionSetting("exercises", "notify_enabled", if (it) "1" else "0")
-                                    AlarmScheduler.rescheduleAll(context)
+                                    AlarmScheduler.rescheduleAllAsync(context)
                                 })
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -420,7 +431,7 @@ fun SectionSettingsScreen(
                                 Switch(checked = missedReminder, onCheckedChange = {
                                     missedReminder = it
                                     db.setSectionSetting("exercises", "missed_reminder", if (it) "1" else "0")
-                                    AlarmScheduler.rescheduleAll(context)
+                                    AlarmScheduler.rescheduleAllAsync(context)
                                 })
                             }
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -429,12 +440,12 @@ fun SectionSettingsScreen(
                                     Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                         alarmH = (alarmH + 1) % 24
                                         db.setSectionSetting("exercises", "alarm_hour", alarmH.toString())
-                                        AlarmScheduler.rescheduleAll(context)
+                                        AlarmScheduler.rescheduleAllAsync(context)
                                     }) { Text(stringResource(R.string.time_plus_hour), color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
                                     Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
                                         alarmM = (alarmM + 15) % 60
                                         db.setSectionSetting("exercises", "alarm_min", alarmM.toString())
-                                        AlarmScheduler.rescheduleAll(context)
+                                        AlarmScheduler.rescheduleAllAsync(context)
                                     }) { Text(stringResource(R.string.time_plus_15m), color = Purple700, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), fontWeight = FontWeight.Bold) }
                                 }
                             }
@@ -497,11 +508,17 @@ fun SectionSettingsScreen(
 
             "athkar" -> {
                 item {
-                    AthkarRepository.ensureSeeded(context, db)
                     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
                     var schedules by remember { mutableStateOf(db.getAthkarSchedules()) }
                     var vib by remember { mutableStateOf(db.getSectionSetting("athkar", "vibrate_on_count", "1") == "1") }
                     var resetMsg by remember { mutableStateOf("") }
+                    LaunchedEffect(Unit) {
+                        val freshSchedules = withContext(Dispatchers.IO) {
+                            AthkarRepository.ensureSeeded(context, db)
+                            db.getAthkarSchedules()
+                        }
+                        schedules = freshSchedules
+                    }
 
                     val lat = remember { db.getSectionSetting("prayers", "lat", "30.0444").toDoubleOrNull() ?: 30.0444 }
                     val lng = remember { db.getSectionSetting("prayers", "lng", "31.2357").toDoubleOrNull() ?: 31.2357 }
@@ -526,7 +543,7 @@ fun SectionSettingsScreen(
                     fun updateCfg(updated: AthkarScheduleConfig) {
                         db.upsertAthkarSchedule(updated)
                         schedules = db.getAthkarSchedules()
-                        AlarmScheduler.rescheduleAll(context)
+                        AlarmScheduler.rescheduleAllAsync(context)
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

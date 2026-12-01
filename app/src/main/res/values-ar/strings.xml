@@ -150,10 +150,13 @@
     <string name="books_state_not_downloaded">غير محمّل</string>
     <string name="books_action_download">تحميل</string>
     <string name="books_action_open">فتح الكتاب</string>
+    <string name="books_action_update">تحديث</string>
+    <string name="books_badge_update">نسخة جديدة</string>
     <string name="books_action_delete_device">حذف من الجهاز</string>
     <string name="books_not_saved_on_device">الكتاب غير محفوظ على الجهاز</string>
     <string name="books_page_of">%1$d / %2$d</string>
     <string name="books_short_page">ص %1$d</string>
+    <string name="loading">جاري التحميل...</string>
     <string name="reading_add_plan">إضافة خطة قراءة</string>
     <string name="reading_plan_new">خطة قراءة جديدة</string>
     <string name="reading_plan_edit">تعديل خطة القراءة</string>

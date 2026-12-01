@@ -54,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -74,10 +75,12 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -109,32 +112,65 @@ fun QuranScreen(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
-    val meta = remember { QuranRepository.loadMeta(context) }
-    val savedPage = remember { db.getSectionSetting("quran", "last_page", "1").toIntOrNull()?.coerceIn(1, 604) ?: 1 }
-    var nightMode by remember { mutableStateOf(db.getSectionSetting("quran", "night_mode", "0") == "1") }
-    val tajweedEnabled = remember { db.getSectionSetting("quran", "tajweed", "0") == "1" }
+    var metaState by remember { mutableStateOf<QuranMetaBundle?>(null) }
+    var nightMode by remember { mutableStateOf(false) }
+    var tajweedEnabled by remember { mutableStateOf(false) }
+    var bookmarks by remember { mutableStateOf<List<Map<String, Any>>>(emptyList()) }
+    var settingsLoaded by remember { mutableStateOf(false) }
 
-    val pagerState = rememberPagerState(initialPage = savedPage - 1, pageCount = { 604 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 604 })
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            val loadedMeta = QuranRepository.loadMeta(context)
+            val savedPg = db.getSectionSetting("quran", "last_page", "1").toIntOrNull()?.coerceIn(1, 604) ?: 1
+            val nm = db.getSectionSetting("quran", "night_mode", "0") == "1"
+            val tw = db.getSectionSetting("quran", "tajweed", "0") == "1"
+            val bms = db.getQuranBookmarks()
+            listOf(loadedMeta, savedPg, nm, tw, bms)
+        }
+        metaState = loaded[0] as QuranMetaBundle
+        val targetPg = loaded[1] as Int
+        nightMode = loaded[2] as Boolean
+        tajweedEnabled = loaded[3] as Boolean
+        @Suppress("UNCHECKED_CAST")
+        bookmarks = loaded[4] as List<Map<String, Any>>
+        if (targetPg > 1) {
+            pagerState.scrollToPage(targetPg - 1)
+        }
+        settingsLoaded = true
+    }
 
     var showIndex by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
-    var bookmarks by remember { mutableStateOf(db.getQuranBookmarks()) }
 
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(pagerState.currentPage) {
-        val pageNum = pagerState.currentPage + 1
-        db.setSectionSetting("quran", "last_page", pageNum.toString())
+    LaunchedEffect(pagerState.currentPage, settingsLoaded) {
+        if (settingsLoaded) {
+            val pageNum = pagerState.currentPage + 1
+            withContext(Dispatchers.IO) {
+                db.setSectionSetting("quran", "last_page", pageNum.toString())
+            }
+        }
         zoomScale = 1f
         panX = 0f
         panY = 0f
     }
 
+    val meta = metaState
+    if (meta == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Emerald600)
+        }
+        return
+    }
+
     // Performance Requirement [5]: Pre-load & pre-render ONLY current +/- 1 adjacent pages in background
-    LaunchedEffect(pagerState.currentPage, nightMode, tajweedEnabled) {
+    LaunchedEffect(pagerState.currentPage, nightMode, tajweedEnabled, meta) {
         val center = pagerState.currentPage + 1
         withContext(Dispatchers.Default) {
             listOf(center, center - 1, center + 1)
@@ -148,8 +184,10 @@ fun QuranScreen(
 
     val currentPageNum = pagerState.currentPage + 1
     val isBookmarked = bookmarks.any { (it["page"] as? Int) == currentPageNum }
-    val currentSurahId = remember(currentPageNum) {
-        QuranRepository.getPageData(context, currentPageNum).primarySurahId
+    val currentSurahId by produceState(initialValue = 1, key1 = currentPageNum, key2 = meta) {
+        value = withContext(Dispatchers.IO) {
+            QuranRepository.getPageData(context, currentPageNum).primarySurahId
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -211,22 +249,25 @@ fun QuranScreen(
                             .clip(CircleShape)
                             .background(Purple100)
                             .clickable {
-                                if (isBookmarked) {
-                                    bookmarks.firstOrNull { (it["page"] as? Int) == currentPageNum }?.let {
-                                        db.deleteQuranBookmark(it["id"] as Long)
+                                val wasBookmarked = isBookmarked
+                                val existingId = bookmarks.firstOrNull { (it["page"] as? Int) == currentPageNum }?.get("id") as? Long
+                                scope.launch(Dispatchers.IO) {
+                                    if (wasBookmarked && existingId != null) {
+                                        db.deleteQuranBookmark(existingId)
+                                    } else {
+                                        val pData = QuranRepository.getPageData(context, currentPageNum)
+                                        val firstTok = pData.lines.values.firstOrNull()?.words?.firstOrNull()
+                                        val sName = meta.surahs.firstOrNull { it.id == (firstTok?.surah ?: pData.primarySurahId) }?.name.orEmpty()
+                                        db.addQuranBookmark(
+                                            firstTok?.surah ?: 1,
+                                            firstTok?.ayah ?: 1,
+                                            currentPageNum,
+                                            context.getString(R.string.quran_bm_label, sName, currentPageNum)
+                                        )
                                     }
-                                } else {
-                                    val pData = QuranRepository.getPageData(context, currentPageNum)
-                                    val firstTok = pData.lines.values.firstOrNull()?.words?.firstOrNull()
-                                    val sName = meta.surahs.firstOrNull { it.id == (firstTok?.surah ?: pData.primarySurahId) }?.name.orEmpty()
-                                    db.addQuranBookmark(
-                                        firstTok?.surah ?: 1,
-                                        firstTok?.ayah ?: 1,
-                                        currentPageNum,
-                                        context.getString(R.string.quran_bm_label, sName, currentPageNum)
-                                    )
+                                    val fresh = db.getQuranBookmarks()
+                                    withContext(Dispatchers.Main) { bookmarks = fresh }
                                 }
-                                bookmarks = db.getQuranBookmarks()
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -244,8 +285,11 @@ fun QuranScreen(
                             .clip(CircleShape)
                             .background(Purple100)
                             .clickable {
-                                nightMode = !nightMode
-                                db.setSectionSetting("quran", "night_mode", if (nightMode) "1" else "0")
+                                val nextNm = !nightMode
+                                nightMode = nextNm
+                                scope.launch(Dispatchers.IO) {
+                                    db.setSectionSetting("quran", "night_mode", if (nextNm) "1" else "0")
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -279,20 +323,21 @@ fun QuranScreen(
                 .padding(horizontal = 6.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center
         ) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
-                userScrollEnabled = zoomScale <= 1.03f,
-                modifier = Modifier.fillMaxSize()
-            ) { pageIdx ->
-                val pageNum = pageIdx + 1
-                MushafSinglePageSlot(
-                    pageNum = pageNum,
-                    meta = meta,
-                    nightMode = nightMode,
-                    tajweedEnabled = tajweedEnabled,
-                    zoomScale = if (pagerState.currentPage == pageIdx) zoomScale else 1f,
-                    panX = if (pagerState.currentPage == pageIdx) panX else 0f,
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = zoomScale <= 1.03f,
+                    modifier = Modifier.fillMaxSize()
+                ) { pageIdx ->
+                    val pageNum = pageIdx + 1
+                    MushafSinglePageSlot(
+                        pageNum = pageNum,
+                        meta = meta,
+                        nightMode = nightMode,
+                        tajweedEnabled = tajweedEnabled,
+                        zoomScale = if (pagerState.currentPage == pageIdx) zoomScale else 1f,
+                        panX = if (pagerState.currentPage == pageIdx) panX else 0f,
                     panY = if (pagerState.currentPage == pageIdx) panY else 0f,
                     onTransform = { scaleDelta, panDelta ->
                         val nextScale = (zoomScale * scaleDelta).coerceIn(1f, 2.6f)

@@ -150,10 +150,13 @@
     <string name="books_state_not_downloaded">Not Downloaded</string>
     <string name="books_action_download">Download</string>
     <string name="books_action_open">Open Book</string>
+    <string name="books_action_update">Update</string>
+    <string name="books_badge_update">New version available</string>
     <string name="books_action_delete_device">Delete from Device</string>
     <string name="books_not_saved_on_device">Book is not saved on this device</string>
     <string name="books_page_of">%1$d / %2$d</string>
     <string name="books_short_page">p. %1$d</string>
+    <string name="loading">Loading...</string>
     <string name="reading_add_plan">Add Reading Plan</string>
     <string name="reading_plan_new">New Reading Plan</string>
     <string name="reading_plan_edit">Edit Reading Plan</string>

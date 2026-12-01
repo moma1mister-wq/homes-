@@ -3,7 +3,9 @@ package com.manara.studyorganizer.ui.screens
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
+import android.util.LruCache
 import android.widget.ImageView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -48,13 +51,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -68,6 +77,7 @@ import com.manara.studyorganizer.R
 import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.data.ExerciseEntry
 import com.manara.studyorganizer.data.ExerciseProgram
+import com.manara.studyorganizer.data.ExerciseStats
 import com.manara.studyorganizer.data.ExercisesRepository
 import com.manara.studyorganizer.data.ProgramDay
 import com.manara.studyorganizer.data.StudyDatabaseHelper
@@ -79,23 +89,36 @@ import com.manara.studyorganizer.ui.theme.Purple600
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.Slate50
 import com.manara.studyorganizer.ui.theme.White
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+private val exerciseThumbnailCache = LruCache<String, ImageBitmap>(48)
+
 @Composable
 fun AssetThumbnail(assetPath: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val bitmap = remember(assetPath) {
-        try {
-            context.assets.open(assetPath).use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
-        } catch (_: Exception) {
-            null
+    val cached = remember(assetPath) { exerciseThumbnailCache.get(assetPath) }
+    val bitmap by produceState<ImageBitmap?>(initialValue = cached, key1 = assetPath) {
+        if (value == null && assetPath.isNotBlank()) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                    context.assets.open(assetPath).use {
+                        BitmapFactory.decodeStream(it, null, opts)?.asImageBitmap()
+                    }?.also { exerciseThumbnailCache.put(assetPath, it) }
+                } catch (_: Exception) {
+                    null
+                }
+            }
         }
     }
     if (bitmap != null) {
-        Image(bitmap = bitmap, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
+        Image(bitmap = bitmap!!, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier)
     } else {
         Box(modifier = modifier.background(Purple100), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.FitnessCenter, contentDescription = null, tint = Purple700)
@@ -107,19 +130,41 @@ fun AssetThumbnail(assetPath: String, modifier: Modifier = Modifier) {
 fun AssetAnimatedGif(gifAssetPath: String, fallbackImagePath: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val drawable by produceState<Drawable?>(initialValue = null, key1 = gifAssetPath, key2 = fallbackImagePath) {
+            value = withContext(Dispatchers.IO) {
+                try {
+                    val src = ImageDecoder.createSource(context.assets, gifAssetPath)
+                    ImageDecoder.decodeDrawable(src)
+                } catch (_: Exception) {
+                    try {
+                        context.assets.open(fallbackImagePath).use {
+                            Drawable.createFromStream(it, null)
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+        }
+        DisposableEffect(drawable) {
+            onDispose {
+                if (drawable is AnimatedImageDrawable) {
+                    try { (drawable as AnimatedImageDrawable).stop() } catch (_: Exception) {}
+                }
+            }
+        }
         AndroidView(
             modifier = modifier,
             factory = { ctx -> ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
             update = { imgView ->
-                try {
-                    val src = ImageDecoder.createSource(context.assets, gifAssetPath)
-                    val drawable = ImageDecoder.decodeDrawable(src)
+                if (imgView.tag !== drawable) {
+                    (imgView.drawable as? AnimatedImageDrawable)?.let {
+                        try { it.stop() } catch (_: Exception) {}
+                    }
                     imgView.setImageDrawable(drawable)
-                    if (drawable is AnimatedImageDrawable) drawable.start()
-                } catch (_: Exception) {
-                    try {
-                        context.assets.open(fallbackImagePath).use { imgView.setImageBitmap(BitmapFactory.decodeStream(it)) }
-                    } catch (_: Exception) {
+                    imgView.tag = drawable
+                    if (drawable is AnimatedImageDrawable) {
+                        try { (drawable as AnimatedImageDrawable).start() } catch (_: Exception) {}
                     }
                 }
             }
@@ -138,32 +183,73 @@ fun ExercisesScreen(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
-    val allExercises = remember { ExercisesRepository.loadAll(context) }
-    val exerciseMap = remember(allExercises) { allExercises.associateBy { it.id } }
-    val programs = remember { ExercisesRepository.loadPrograms(context) }
+    val scope = rememberCoroutineScope()
 
-    val defaultLevel = remember { db.getSectionSetting("exercises", "default_level", "مبتدئ") }
-    val defaultProgName = remember { db.getSectionSetting("exercises", "current_program", "كامل الجسم") }
+    var allExercises by remember { mutableStateOf<List<ExerciseEntry>>(emptyList()) }
+    val exerciseMap = remember(allExercises) { allExercises.associateBy { it.id } }
+    var programs by remember { mutableStateOf<List<ExerciseProgram>>(emptyList()) }
+    var isLoadingData by remember { mutableStateOf(true) }
+
+    var defaultLevel by remember { mutableStateOf("مبتدئ") }
+    var defaultProgName by remember { mutableStateOf("كامل الجسم") }
+    var completedByProg by remember { mutableStateOf<Map<String, Set<Int>>>(emptyMap()) }
+    var exerciseStats by remember { mutableStateOf(ExerciseStats(0, 0, 0, 0, emptySet())) }
+    var refreshRevision by remember { mutableIntStateOf(0) }
 
     var subTab by remember { mutableStateOf("programs") } // "programs" | "progress" | "library"
-    var selectedLevel by remember { mutableStateOf(defaultLevel) }
+    var selectedLevel by remember { mutableStateOf("مبتدئ") }
+    var userPickedLevel by remember { mutableStateOf(false) }
     var selectedProgram by remember { mutableStateOf<ExerciseProgram?>(null) }
     var activeSession by remember { mutableStateOf<Pair<ExerciseProgram, ProgramDay>?>(null) }
     var previewDay by remember { mutableStateOf<Pair<ExerciseProgram, ProgramDay>?>(null) }
 
-    // Auto-launch today's program directly when tapping "تمرين اليوم" notification
-    if (autoLaunchToday && activeSession == null) {
-        val targetProg = programs.firstOrNull { it.level == defaultLevel && it.name == defaultProgName }
-            ?: programs.firstOrNull()
-        if (targetProg != null) {
-            val completed = db.getCompletedDaysForProgram(targetProg.id)
-            val nextDay = targetProg.days.firstOrNull { !it.isRest && !completed.contains(it.day) }
-                ?: targetProg.days.firstOrNull { !it.isRest }
-            if (nextDay != null) {
-                activeSession = targetProg to nextDay
-            }
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            val exList = ExercisesRepository.loadAll(context)
+            val progList = ExercisesRepository.loadPrograms(context)
+            val defLvl = db.getSectionSetting("exercises", "default_level", "مبتدئ")
+            val defProg = db.getSectionSetting("exercises", "current_program", "كامل الجسم")
+            val completedMap = progList.associate { p -> p.id to db.getCompletedDaysForProgram(p.id) }
+            val stats = db.getExerciseStats()
+            listOf(exList, progList, defLvl, defProg, completedMap, stats)
         }
-        onConsumeAutoLaunch()
+        @Suppress("UNCHECKED_CAST")
+        allExercises = loaded[0] as List<ExerciseEntry>
+        @Suppress("UNCHECKED_CAST")
+        programs = loaded[1] as List<ExerciseProgram>
+        defaultLevel = loaded[2] as String
+        defaultProgName = loaded[3] as String
+        @Suppress("UNCHECKED_CAST")
+        completedByProg = loaded[4] as Map<String, Set<Int>>
+        exerciseStats = loaded[5] as ExerciseStats
+        if (!userPickedLevel) selectedLevel = defaultLevel
+        isLoadingData = false
+    }
+
+    LaunchedEffect(refreshRevision) {
+        if (refreshRevision > 0 && programs.isNotEmpty()) {
+            val (completedMap, stats) = withContext(Dispatchers.IO) {
+                programs.associate { p -> p.id to db.getCompletedDaysForProgram(p.id) } to db.getExerciseStats()
+            }
+            completedByProg = completedMap
+            exerciseStats = stats
+        }
+    }
+
+    LaunchedEffect(autoLaunchToday, programs, isLoadingData) {
+        if (autoLaunchToday && !isLoadingData && activeSession == null && programs.isNotEmpty()) {
+            val targetProg = programs.firstOrNull { it.level == defaultLevel && it.name == defaultProgName }
+                ?: programs.firstOrNull()
+            if (targetProg != null) {
+                val completed = completedByProg[targetProg.id] ?: emptySet()
+                val nextDay = targetProg.days.firstOrNull { !it.isRest && !completed.contains(it.day) }
+                    ?: targetProg.days.firstOrNull { !it.isRest }
+                if (nextDay != null) {
+                    activeSession = targetProg to nextDay
+                }
+            }
+            onConsumeAutoLaunch()
+        }
     }
 
     val session = activeSession
@@ -175,6 +261,7 @@ fun ExercisesScreen(
             db = db,
             onFinishAndEvaluate = { title ->
                 activeSession = null
+                refreshRevision++
                 onCompleteExercise(title)
             },
             onExit = { activeSession = null }
@@ -182,10 +269,17 @@ fun ExercisesScreen(
         return
     }
 
+    if (isLoadingData) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Emerald600)
+        }
+        return
+    }
+
     // Sub-view: 30-day grid inside a chosen program
     val openedProg = selectedProgram
     if (openedProg != null) {
-        var completedDays by remember(openedProg.id) { mutableStateOf(db.getCompletedDaysForProgram(openedProg.id)) }
+        val completedDays = completedByProg[openedProg.id] ?: emptySet()
         Column(modifier = Modifier.fillMaxSize()) {
             Surface(
                 shape = RoundedCornerShape(26.dp),
@@ -212,8 +306,10 @@ fun ExercisesScreen(
                             shape = CircleShape,
                             color = Purple100,
                             modifier = Modifier.clickable {
-                                db.resetProgramProgress(openedProg.id)
-                                completedDays = emptySet()
+                                scope.launch(Dispatchers.IO) {
+                                    db.resetProgramProgress(openedProg.id)
+                                    withContext(Dispatchers.Main) { refreshRevision++ }
+                                }
                             }
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Purple700, modifier = Modifier.padding(8.dp).size(18.dp))
@@ -246,8 +342,10 @@ fun ExercisesScreen(
                         modifier = Modifier.clickable {
                             if (d.isRest) {
                                 val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                                db.markProgramDayCompleted(openedProg.id, d.day, today)
-                                completedDays = db.getCompletedDaysForProgram(openedProg.id)
+                                scope.launch(Dispatchers.IO) {
+                                    db.markProgramDayCompleted(openedProg.id, d.day, today)
+                                    withContext(Dispatchers.Main) { refreshRevision++ }
+                                }
                             } else {
                                 previewDay = openedProg to d
                             }
@@ -368,7 +466,7 @@ fun ExercisesScreen(
                             Surface(
                                 shape = CircleShape,
                                 color = if (sel) Purple700 else MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.weight(1f).clickable { selectedLevel = lvl }
+                                modifier = Modifier.weight(1f).clickable { userPickedLevel = true; selectedLevel = lvl }
                             ) {
                                 Text(AppLocale.programLevel(context, lvl), color = if (sel) White else Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp))
                             }
@@ -382,7 +480,7 @@ fun ExercisesScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(levelPrograms, key = { it.id }) { prog ->
-                            val doneDays = db.getCompletedDaysForProgram(prog.id)
+                            val doneDays = completedByProg[prog.id] ?: emptySet()
                             val doneCnt = doneDays.size
                             val remCnt = (prog.totalDays - doneCnt).coerceAtLeast(0)
                             val nextDay = prog.days.firstOrNull { !it.isRest && !doneDays.contains(it.day) } ?: prog.days.first { !it.isRest }
@@ -423,10 +521,13 @@ fun ExercisesScreen(
             }
 
             "progress" -> {
-                val stats = remember { db.getExerciseStats() }
-                val cal = Calendar.getInstance()
+                val stats = exerciseStats
+                val cal = remember { Calendar.getInstance() }
                 val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-                val monthPrefix = SimpleDateFormat("yyyy-MM-", Locale.US).format(cal.time)
+                val monthPrefix = remember { SimpleDateFormat("yyyy-MM-", Locale.US).format(cal.time) }
+                val startedPrograms = remember(programs, completedByProg) {
+                    programs.filter { (completedByProg[it.id]?.isNotEmpty()) == true }
+                }
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -480,8 +581,8 @@ fun ExercisesScreen(
                         }
                     }
 
-                    items(programs.filter { db.getCompletedDaysForProgram(it.id).isNotEmpty() }, key = { it.id }) { p ->
-                        val done = db.getCompletedDaysForProgram(p.id).size
+                    items(startedPrograms, key = { it.id }) { p ->
+                        val done = (completedByProg[p.id] ?: emptySet()).size
                         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {

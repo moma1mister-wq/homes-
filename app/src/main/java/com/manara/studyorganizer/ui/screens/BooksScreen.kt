@@ -1,5 +1,8 @@
 package com.manara.studyorganizer.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -88,6 +91,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.manara.studyorganizer.R
 import com.manara.studyorganizer.data.BookEntry
 import com.manara.studyorganizer.data.BooksRepository
@@ -111,6 +117,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+private tailrec fun Context.findBooksActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findBooksActivity()
+    else -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BooksScreen(
@@ -122,30 +134,43 @@ fun BooksScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var books by remember { mutableStateOf(BooksRepository.loadCachedBooks(context)) }
-    var syncStatus by remember { mutableStateOf(BooksSyncStatus.IDLE) }
-    var isRefreshing by remember { mutableStateOf(false) }
+    val booksUi by BooksRepository.uiState.collectAsState()
+    val books = booksUi.books
+    val downloadedBooks = booksUi.downloadedBooks
+    val syncStatus = booksUi.syncStatus
+    val isRefreshing = booksUi.isRefreshing
+
     var booksSubTab by remember(initialSubTab) { mutableStateOf(initialSubTab) }
     var libraryFilterTab by remember { mutableStateOf("all") } // "all" | "downloads"
     var verifyPlanId by remember(initialVerifyPlanId) { mutableStateOf(initialVerifyPlanId) }
     var searchQuery by remember { mutableStateOf("") }
-    var downloadVersion by remember { mutableIntStateOf(0) }
+    var manualSyncError by remember { mutableStateOf(false) }
     val activeDownloads by BooksRepository.downloads.collectAsState()
 
     var openingBook by remember { mutableStateOf<Pair<BookEntry, Int>?>(null) }
 
     fun triggerSync() {
         scope.launch {
-            isRefreshing = true
-            val res = BooksRepository.syncFromGitHub(context)
-            books = res.books
-            syncStatus = res.status
-            isRefreshing = false
+            manualSyncError = false
+            BooksRepository.syncFromGitHub(context)
         }
     }
 
     LaunchedEffect(Unit) {
-        triggerSync()
+        BooksRepository.ensureCacheLoaded(context)
+        BooksRepository.syncFromGitHub(context)
+    }
+
+    val lifecycleOwner = remember(context) { context.findBooksActivity() as? LifecycleOwner }
+    DisposableEffect(lifecycleOwner) {
+        if (lifecycleOwner == null) return@DisposableEffect onDispose {}
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch { BooksRepository.syncFromGitHub(context) }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
     val activeBook = openingBook
@@ -159,9 +184,6 @@ fun BooksScreen(
         return
     }
 
-    val downloadedBooks = remember(books, downloadVersion) {
-        books.filter { BooksRepository.isBookDownloaded(context, it.id) }
-    }
     val visibleBase = remember(books, downloadedBooks, libraryFilterTab) {
         if (libraryFilterTab == "downloads") downloadedBooks else books
     }
@@ -287,10 +309,11 @@ fun BooksScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    val bannerMsg = when (syncStatus) {
-                        BooksSyncStatus.OFFLINE -> stringResource(R.string.books_status_offline)
-                        BooksSyncStatus.RATE_LIMITED -> stringResource(R.string.books_status_rate_limited)
-                        BooksSyncStatus.ERROR -> stringResource(R.string.books_status_error)
+                    val bannerMsg = when {
+                        syncStatus == BooksSyncStatus.OFFLINE -> stringResource(R.string.books_status_offline)
+                        syncStatus == BooksSyncStatus.RATE_LIMITED -> stringResource(R.string.books_status_rate_limited)
+                        syncStatus == BooksSyncStatus.ERROR -> stringResource(R.string.books_status_error)
+                        manualSyncError -> stringResource(R.string.books_status_offline)
                         else -> ""
                     }
                     if (bannerMsg.isNotBlank()) {
@@ -377,16 +400,17 @@ fun BooksScreen(
                 ) {
                     items(filteredBooks, key = { it.id }) { book ->
                         val dlProgress = activeDownloads[book.id]
-                        val isDownloaded = remember(book.id, downloadVersion) {
-                            BooksRepository.isBookDownloaded(context, book.id)
-                        }
+                        val isDownloaded = book.isDownloadedLocally
+                        val hasUpdate = isDownloaded && book.hasRemoteUpdate && book.downloadUrl.isNotBlank()
                         val statusLabel = when {
                             dlProgress != null -> stringResource(R.string.books_state_downloading)
+                            hasUpdate -> stringResource(R.string.books_badge_update)
                             isDownloaded -> stringResource(R.string.books_state_saved)
                             else -> stringResource(R.string.books_state_not_downloaded)
                         }
                         val statusColor = when {
                             dlProgress != null -> Purple700
+                            hasUpdate -> Purple600
                             isDownloaded -> Emerald600
                             else -> Slate500
                         }
@@ -471,8 +495,10 @@ fun BooksScreen(
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
                                             onClick = {
-                                                val startPg = db.getBookLastPage(book.id) + 1
-                                                openingBook = book to startPg
+                                                scope.launch(Dispatchers.IO) {
+                                                    val startPg = db.getBookLastPage(book.id) + 1
+                                                    withContext(Dispatchers.Main) { openingBook = book to startPg }
+                                                }
                                             },
                                             shape = CircleShape,
                                             colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
@@ -480,10 +506,25 @@ fun BooksScreen(
                                         ) {
                                             Text(stringResource(R.string.books_action_open), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
+                                        if (hasUpdate) {
+                                            Button(
+                                                onClick = {
+                                                    scope.launch {
+                                                        val ok = BooksRepository.downloadBook(context, book)
+                                                        if (!ok) manualSyncError = true
+                                                    }
+                                                },
+                                                shape = CircleShape,
+                                                colors = ButtonDefaults.buttonColors(containerColor = Purple700)
+                                            ) {
+                                                Text(stringResource(R.string.books_action_update), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
                                         OutlinedButton(
                                             onClick = {
-                                                BooksRepository.deleteDownloadedBook(context, book.id)
-                                                downloadVersion++
+                                                scope.launch(Dispatchers.IO) {
+                                                    BooksRepository.deleteDownloadedBook(context, book.id)
+                                                }
                                             },
                                             shape = CircleShape
                                         ) {
@@ -497,10 +538,7 @@ fun BooksScreen(
                                         onClick = {
                                             scope.launch {
                                                 val ok = BooksRepository.downloadBook(context, book)
-                                                if (!ok && syncStatus == BooksSyncStatus.IDLE) {
-                                                    syncStatus = BooksSyncStatus.OFFLINE
-                                                }
-                                                downloadVersion++
+                                                if (!ok) manualSyncError = true
                                             }
                                         },
                                         shape = CircleShape,
@@ -529,15 +567,52 @@ private fun NativePdfReaderView(
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
-    val pdfFile = remember(book.id) { BooksRepository.getDownloadedBookFile(context, book.id) }
-    val scrollDir = remember { db.getSectionSetting("books", "scroll_direction", "horizontal") }
-    val defaultZoom = remember { db.getSectionSetting("books", "default_zoom", "1.0").toFloatOrNull() ?: 1f }
-    var zoomScale by remember { mutableFloatStateOf(defaultZoom) }
+    val scope = rememberCoroutineScope()
+    var scrollDir by remember { mutableStateOf("horizontal") }
+    var defaultZoom by remember { mutableFloatStateOf(1f) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
-    var bookmarks by remember { mutableStateOf(db.getBookBookmarks(book.id)) }
+    var bookmarks by remember { mutableStateOf<List<Int>>(emptyList()) }
     var showBookmarksBar by remember { mutableStateOf(false) }
 
-    if (pdfFile == null) {
+    var pfd by remember { mutableStateOf<ParcelFileDescriptor?>(null) }
+    var renderer by remember { mutableStateOf<PdfRenderer?>(null) }
+    var missingFile by remember { mutableStateOf(false) }
+
+    LaunchedEffect(book.id) {
+        val loaded = withContext(Dispatchers.IO) {
+            val file = BooksRepository.getDownloadedBookFile(context, book.id)
+            val sd = db.getSectionSetting("books", "scroll_direction", "horizontal")
+            val dz = db.getSectionSetting("books", "default_zoom", "1.0").toFloatOrNull() ?: 1f
+            val bms = db.getBookBookmarks(book.id)
+            val openedPfd = file?.let {
+                try { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) } catch (_: Exception) { null }
+            }
+            val openedRenderer = openedPfd?.let {
+                try { PdfRenderer(it) } catch (_: Exception) { try { it.close() } catch (_: Exception) {}; null }
+            }
+            listOf(sd, dz, bms, openedPfd, openedRenderer)
+        }
+        scrollDir = loaded[0] as String
+        defaultZoom = loaded[1] as Float
+        zoomScale = defaultZoom
+        @Suppress("UNCHECKED_CAST")
+        bookmarks = loaded[2] as List<Int>
+        pfd = loaded[3] as ParcelFileDescriptor?
+        renderer = loaded[4] as PdfRenderer?
+        missingFile = renderer == null
+    }
+
+    val curRenderer = renderer
+    val curPfd = pfd
+    DisposableEffect(curRenderer, curPfd) {
+        onDispose {
+            try { curRenderer?.close() } catch (_: Exception) {}
+            try { curPfd?.close() } catch (_: Exception) {}
+        }
+    }
+
+    if (missingFile) {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -553,28 +628,26 @@ private fun NativePdfReaderView(
         }
         return
     }
-
-    val pfd = remember(pdfFile) { ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY) }
-    val renderer = remember(pfd) { PdfRenderer(pfd) }
-    val renderMutex = remember(renderer) { Mutex() }
-    val pageBitmapCache = remember(book.id) { LruCache<Int, ImageBitmap>(5) }
-
-    DisposableEffect(renderer, pfd) {
-        onDispose {
-            try { renderer.close() } catch (_: Exception) {}
-            try { pfd.close() } catch (_: Exception) {}
+    if (curRenderer == null) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Emerald600)
         }
+        return
     }
 
-    val totalPages = renderer.pageCount.coerceAtLeast(1)
+    val renderMutex = remember(curRenderer) { Mutex() }
+    val pageBitmapCache = remember(book.id) { LruCache<Int, ImageBitmap>(5) }
+
+    val totalPages = curRenderer.pageCount.coerceAtLeast(1)
     val startIdx = initialPageZeroBased.coerceIn(0, totalPages - 1)
     val hPager = rememberPagerState(initialPage = startIdx, pageCount = { totalPages })
     val vPager = rememberPagerState(initialPage = startIdx, pageCount = { totalPages })
     val activePage = if (scrollDir == "vertical") vPager.currentPage else hPager.currentPage
-    val scope = rememberCoroutineScope()
 
     LaunchedEffect(activePage) {
-        db.saveBookLastPage(book.id, activePage)
+        withContext(Dispatchers.IO) {
+            db.saveBookLastPage(book.id, activePage)
+        }
         zoomScale = defaultZoom
         panOffset = Offset.Zero
     }
@@ -622,7 +695,13 @@ private fun NativePdfReaderView(
                                 .size(32.dp)
                                 .clip(CircleShape)
                                 .background(Emerald100)
-                                .clickable { bookmarks = db.toggleBookBookmark(book.id, activePage + 1) },
+                                .clickable {
+                                    val targetPg = activePage + 1
+                                    scope.launch(Dispatchers.IO) {
+                                        val updated = db.toggleBookBookmark(book.id, targetPg)
+                                        withContext(Dispatchers.Main) { bookmarks = updated }
+                                    }
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -684,7 +763,7 @@ private fun NativePdfReaderView(
                     modifier = Modifier.fillMaxSize()
                 ) { idx ->
                     PdfPageBitmapView(
-                        renderer = renderer,
+                        renderer = curRenderer,
                         mutex = renderMutex,
                         cache = pageBitmapCache,
                         pageIndex = idx,
@@ -710,7 +789,7 @@ private fun NativePdfReaderView(
                     modifier = Modifier.fillMaxSize()
                 ) { idx ->
                     PdfPageBitmapView(
-                        renderer = renderer,
+                        renderer = curRenderer,
                         mutex = renderMutex,
                         cache = pageBitmapCache,
                         pageIndex = idx,

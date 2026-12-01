@@ -162,7 +162,7 @@ fun ReadingPlanTab(
                                 onCheckedChange = { en ->
                                     db.upsertReadingPlan(plan.copy(enabled = en))
                                     plans = db.getReadingPlans()
-                                    AlarmScheduler.rescheduleAll(context)
+                                    AlarmScheduler.rescheduleAllAsync(context)
                                 }
                             )
                         }
@@ -192,7 +192,7 @@ fun ReadingPlanTab(
                                     modifier = Modifier.size(34.dp).clip(CircleShape).background(Rose500.copy(alpha = 0.15f)).clickable {
                                         db.deleteReadingPlan(plan.id)
                                         plans = db.getReadingPlans()
-                                        AlarmScheduler.rescheduleAll(context)
+                                        AlarmScheduler.rescheduleAllAsync(context)
                                     },
                                     contentAlignment = Alignment.Center
                                 ) { Icon(Icons.Rounded.Delete, contentDescription = null, tint = Rose500, modifier = Modifier.size(17.dp)) }
@@ -212,7 +212,7 @@ fun ReadingPlanTab(
             onSave = { saved ->
                 db.upsertReadingPlan(saved)
                 plans = db.getReadingPlans()
-                AlarmScheduler.rescheduleAll(context)
+                AlarmScheduler.rescheduleAllAsync(context)
                 showDialog = false
             }
         )
@@ -264,7 +264,7 @@ private fun ReadingPlanEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    catalogBooks.take(15).forEach { b ->
+                    catalogBooks.forEach { b ->
                         Surface(
                             shape = CircleShape,
                             color = if (bookName == b.title) Purple700 else Purple100,

@@ -33,9 +33,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +60,9 @@ import com.manara.studyorganizer.ui.theme.Emerald600
 import com.manara.studyorganizer.ui.theme.Purple100
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.White
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 fun readOfflineCoordinates(context: Context, db: StudyDatabaseHelper): Pair<Double, Double> {
@@ -88,22 +93,32 @@ fun PrayersScreen(
     onOpenSettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isArabic = AppLocale.resolveIsArabic(context)
-    var coords by remember { mutableStateOf(readOfflineCoordinates(context, db)) }
-    val adj = remember {
-        PrayerAdjustment(
-            fajr = db.getSectionSetting("prayers", "adj_fajr", "0").toIntOrNull() ?: 0,
-            sunrise = db.getSectionSetting("prayers", "adj_sunrise", "0").toIntOrNull() ?: 0,
-            dhuhr = db.getSectionSetting("prayers", "adj_dhuhr", "0").toIntOrNull() ?: 0,
-            asr = db.getSectionSetting("prayers", "adj_asr", "0").toIntOrNull() ?: 0,
-            maghrib = db.getSectionSetting("prayers", "adj_maghrib", "0").toIntOrNull() ?: 0,
-            isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
-        )
+    var coords by remember { mutableStateOf(30.0444 to 31.2357) }
+    var adj by remember { mutableStateOf(PrayerAdjustment()) }
+    var prayerSound by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            val c = readOfflineCoordinates(context, db)
+            val a = PrayerAdjustment(
+                fajr = db.getSectionSetting("prayers", "adj_fajr", "0").toIntOrNull() ?: 0,
+                sunrise = db.getSectionSetting("prayers", "adj_sunrise", "0").toIntOrNull() ?: 0,
+                dhuhr = db.getSectionSetting("prayers", "adj_dhuhr", "0").toIntOrNull() ?: 0,
+                asr = db.getSectionSetting("prayers", "adj_asr", "0").toIntOrNull() ?: 0,
+                maghrib = db.getSectionSetting("prayers", "adj_maghrib", "0").toIntOrNull() ?: 0,
+                isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
+            )
+            val s = RingtoneRepository.getSoundForSection(context, db, "prayers")
+            Triple(c, a, s)
+        }
+        coords = loaded.first
+        adj = loaded.second
+        prayerSound = loaded.third
     }
     val times = remember(coords, adj, isArabic) {
         EgyptianPrayerEngine.calculate(Calendar.getInstance(), coords.first, coords.second, adj, isArabic = isArabic)
     }
-    val prayerSound = remember { RingtoneRepository.getSoundForSection(context, db, "prayers") }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -151,7 +166,12 @@ fun PrayersScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
-                            onClick = { coords = readOfflineCoordinates(context, db) },
+                            onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    val updated = readOfflineCoordinates(context, db)
+                                    withContext(Dispatchers.Main) { coords = updated }
+                                }
+                            },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Purple100),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)

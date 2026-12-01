@@ -11,7 +11,13 @@ class BootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_TIME_CHANGED ||
             action == Intent.ACTION_TIMEZONE_CHANGED
         ) {
-            AlarmScheduler.rescheduleAll(context)
+            val pendingResult = goAsync()
+            AlarmScheduler.rescheduleAllAsync(context.applicationContext) {
+                try {
+                    pendingResult.finish()
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 }

@@ -1,8 +1,10 @@
 package com.manara.studyorganizer.ui.screens
 
 import android.Manifest
+import android.app.Activity
 import android.app.AlarmManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -35,10 +37,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +57,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.manara.studyorganizer.R
 import com.manara.studyorganizer.alarm.AlarmScheduler
+import com.manara.studyorganizer.data.EvaluationEntry
+import com.manara.studyorganizer.data.NotificationLogEntry
 import com.manara.studyorganizer.data.StudyDatabaseHelper
 import com.manara.studyorganizer.ui.theme.Emerald100
 import com.manara.studyorganizer.ui.theme.Emerald600
@@ -64,7 +74,65 @@ import com.manara.studyorganizer.ui.theme.Rose500
 import com.manara.studyorganizer.ui.theme.White
 import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.utils.TimeFormat12h
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
+
+private data class PermItem(val key: String, val name: String, val desc: String, val granted: Boolean)
+
+private data class PermSnapshot(
+    val hasNotif: Boolean,
+    val hasExactAlarm: Boolean,
+    val hasLocation: Boolean,
+    val hasBatteryExemption: Boolean
+)
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun readPermissionSnapshot(context: Context): PermSnapshot {
+    val appCtx = context.applicationContext
+    val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+    val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val hasNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    val hasExactAlarm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || try {
+        am?.canScheduleExactAlarms() == true
+    } catch (_: Exception) {
+        false
+    }
+    val hasLocation = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    val hasBattery = try {
+        pm?.isIgnoringBatteryOptimizations(appCtx.packageName) == true
+    } catch (_: Exception) {
+        false
+    }
+    return PermSnapshot(hasNotif, hasExactAlarm, hasLocation, hasBattery)
+}
+
+private fun safeLaunchSettings(context: Context, intent: Intent) {
+    val activity = context.findActivity()
+    try {
+        if (activity != null) {
+            activity.startActivity(intent)
+        } else {
+            context.applicationContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    } catch (_: Exception) {
+        try {
+            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            (activity ?: context.applicationContext).startActivity(fallback)
+        } catch (_: Exception) {
+        }
+    }
+}
 
 @Composable
 fun GeneralSettingsScreen(
@@ -78,26 +146,67 @@ fun GeneralSettingsScreen(
     onLogout: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val isArabic = AppLocale.resolveIsArabic(languageMode)
     var statsRange by remember { mutableIntStateOf(0) } // 0=daily, 1=weekly, 2=monthly
-    var evals by remember { mutableStateOf(db.getEvaluations()) }
-    var logs by remember { mutableStateOf(db.getNotificationLogs()) }
+    var evals by remember { mutableStateOf<List<EvaluationEntry>>(emptyList()) }
+    var logs by remember { mutableStateOf<List<NotificationLogEntry>>(emptyList()) }
+    var permSnap by remember { mutableStateOf(PermSnapshot(false, false, false, false)) }
     var statusBanner by remember { mutableStateOf("") }
+    var permRefreshTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        val (loadedEvals, loadedLogs, snap) = withContext(Dispatchers.IO) {
+            Triple(db.getEvaluations(), db.getNotificationLogs(), readPermissionSnapshot(context))
+        }
+        evals = loadedEvals
+        logs = loadedLogs
+        permSnap = snap
+    }
+
+    LaunchedEffect(permRefreshTick) {
+        if (permRefreshTick > 0) {
+            permSnap = withContext(Dispatchers.IO) { readPermissionSnapshot(context) }
+        }
+    }
+
+    val lifecycleOwner = remember(context) { context.findActivity() as? LifecycleOwner }
+    DisposableEffect(lifecycleOwner) {
+        if (lifecycleOwner == null) return@DisposableEffect onDispose {}
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permRefreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { }
+    ) {
+        permRefreshTick++
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            try {
-                context.contentResolver.openOutputStream(uri)?.use {
-                    it.write(db.exportBackupJson().toByteArray(Charsets.UTF_8))
+            scope.launch(Dispatchers.IO) {
+                val ok = try {
+                    val json = db.exportBackupJson()
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    true
+                } catch (_: Exception) {
+                    false
                 }
-                statusBanner = context.getString(R.string.settings_backup_done)
-            } catch (_: Exception) {
+                if (ok) {
+                    withContext(Dispatchers.Main) {
+                        statusBanner = context.getString(R.string.settings_backup_done)
+                    }
+                }
             }
         }
     }
@@ -106,25 +215,30 @@ fun GeneralSettingsScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            try {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                    db.importBackupJson(it.readText())
+            scope.launch(Dispatchers.IO) {
+                val newEvals = try {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                        db.importBackupJson(it.readText())
+                    }
+                    AlarmScheduler.rescheduleAll(context.applicationContext)
+                    db.getEvaluations()
+                } catch (_: Exception) {
+                    null
                 }
-                evals = db.getEvaluations()
-                AlarmScheduler.rescheduleAll(context)
-                statusBanner = context.getString(R.string.settings_restore_done)
-            } catch (_: Exception) {
+                if (newEvals != null) {
+                    withContext(Dispatchers.Main) {
+                        evals = newEvals
+                        statusBanner = context.getString(R.string.settings_restore_done)
+                    }
+                }
             }
         }
     }
 
-    val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    val hasNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    val hasExactAlarm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am?.canScheduleExactAlarms() == true
-    val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    val hasBatteryExemption = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    val hasNotif = permSnap.hasNotif
+    val hasExactAlarm = permSnap.hasExactAlarm
+    val hasLocation = permSnap.hasLocation
+    val hasBatteryExemption = permSnap.hasBatteryExemption
 
     val nowMs = System.currentTimeMillis()
     val rangeMs = when (statsRange) {
@@ -277,7 +391,6 @@ fun GeneralSettingsScreen(
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.settings_permissions), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                    data class PermItem(val key: String, val name: String, val desc: String, val granted: Boolean)
                     listOf(
                         PermItem("notif", stringResource(R.string.perm_notifications), stringResource(R.string.perm_notifications_desc), hasNotif),
                         PermItem("exact", stringResource(R.string.perm_exact_alarms), stringResource(R.string.perm_exact_alarms_desc), hasExactAlarm),
@@ -299,17 +412,23 @@ fun GeneralSettingsScreen(
                                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
                                                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                                             }.toTypedArray()
-                                            permLauncher.launch(reqs)
+                                            try { permLauncher.launch(reqs) } catch (_: Exception) {}
                                         }
                                         "exact" -> {
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-                                                    data = Uri.parse("package:${context.packageName}")
-                                                })
+                                                safeLaunchSettings(
+                                                    context,
+                                                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                                        data = Uri.parse("package:${context.packageName}")
+                                                    }
+                                                )
                                             }
                                         }
                                         "bat" -> {
-                                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                            safeLaunchSettings(
+                                                context,
+                                                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                            )
                                         }
                                     }
                                 }
@@ -376,13 +495,18 @@ fun GeneralSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(stringResource(R.string.settings_notif_log, logs.size), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                    Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable { logs = db.getNotificationLogs() }) {
+                    Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
+                        scope.launch(Dispatchers.IO) {
+                            val fresh = db.getNotificationLogs()
+                            withContext(Dispatchers.Main) { logs = fresh }
+                        }
+                    }) {
                         Text(stringResource(R.string.action_refresh), color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                     }
                 }
             }
         }
-        items(logs.take(25)) { log ->
+        items(logs.take(50), key = { it.id }) { log ->
             val cal = Calendar.getInstance().apply { timeInMillis = log.timestampMs }
             val timeStr = TimeFormat12h.format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), isArabic)
             Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {

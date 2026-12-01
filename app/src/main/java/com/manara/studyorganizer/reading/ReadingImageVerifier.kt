@@ -9,7 +9,9 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.manara.studyorganizer.data.StudyDatabaseHelper
 import com.manara.studyorganizer.utils.ArabicNormalizer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.math.abs
@@ -138,10 +140,10 @@ object ReadingImageVerifier {
         context: Context,
         uri: Uri,
         bookName: String
-    ): ScannedImageItem {
+    ): ScannedImageItem = withContext(Dispatchers.IO) {
         val locCtx = com.manara.studyorganizer.utils.AppLocale.localizedContext(context)
         val bitmap = loadScaledBitmap(context, uri)
-            ?: return ScannedImageItem(
+            ?: return@withContext ScannedImageItem(
                 uri = uri,
                 detectedPageId = null,
                 ocrRawText = "",
@@ -153,7 +155,7 @@ object ReadingImageVerifier {
         val sharpness = computeSharpnessScore(bitmap)
         if (sharpness < MIN_SHARPNESS_THRESHOLD) {
             bitmap.recycle()
-            return ScannedImageItem(
+            return@withContext ScannedImageItem(
                 uri = uri,
                 detectedPageId = null,
                 ocrRawText = "",
@@ -167,7 +169,7 @@ object ReadingImageVerifier {
         bitmap.recycle()
 
         val pageId = extractPageIdentifier(ocrText, bookName)
-        return if (pageId == null) {
+        if (pageId == null) {
             ScannedImageItem(
                 uri = uri,
                 detectedPageId = null,

@@ -1,7 +1,14 @@
 package com.manara.studyorganizer
 
+import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Bundle
+import android.os.StrictMode
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,11 +22,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,10 +43,16 @@ import com.manara.studyorganizer.alarm.AlarmScheduler
 import com.manara.studyorganizer.alarm.AlarmStateHolder
 import com.manara.studyorganizer.alarm.AppForegroundState
 import com.manara.studyorganizer.audio.NativeAudioPlayer
+import com.manara.studyorganizer.audio.RingtoneConfig
 import com.manara.studyorganizer.audio.RingtoneRepository
+import com.manara.studyorganizer.data.BooksRepository
 import com.manara.studyorganizer.data.EvaluationRecord
 import com.manara.studyorganizer.data.LocalPrefs
+import com.manara.studyorganizer.data.ScheduleItem
 import com.manara.studyorganizer.data.StudyDatabaseHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.manara.studyorganizer.ui.components.AlarmBanner
 import com.manara.studyorganizer.ui.components.BottomNavBar
 import com.manara.studyorganizer.ui.components.EvaluationDialog
@@ -77,6 +93,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder()
+                    .detectLeakedSqlLiteObjects()
+                    .detectLeakedClosableObjects()
+                    .penaltyLog()
+                    .build()
+            )
+        }
         enableEdgeToEdge()
         handleIntent(intent)
 
@@ -84,20 +117,34 @@ class MainActivity : ComponentActivity() {
         val db = StudyDatabaseHelper(applicationContext)
 
         setContent {
+            val mainScope = rememberCoroutineScope()
             var profile by remember { mutableStateOf(prefs.loadProfile()) }
-            var currentTab by remember { mutableStateOf(NavTab.HOME) }
-            var subScreen by remember { mutableStateOf<String?>(null) } // "prayers" | "ringtones" | "sec:<key>"
-            var studySubject by remember { mutableStateOf("Data Structures") }
-            var booksInitialSubTab by remember { mutableStateOf("library") }
-            var booksVerifyPlanId by remember { mutableStateOf<String?>(null) }
-            var athkarInitialSessionKey by remember { mutableStateOf<String?>(null) }
+            var currentTabName by rememberSaveable { mutableStateOf(NavTab.HOME.name) }
+            val currentTab = NavTab.entries.firstOrNull { it.name == currentTabName } ?: NavTab.HOME
+            var subScreen by rememberSaveable { mutableStateOf<String?>(null) } // "prayers" | "ringtones" | "sec:<key>"
+            var studySubject by rememberSaveable { mutableStateOf("Data Structures") }
+            var booksInitialSubTab by rememberSaveable { mutableStateOf("library") }
+            var booksVerifyPlanId by rememberSaveable { mutableStateOf<String?>(null) }
+            var athkarInitialSessionKey by rememberSaveable { mutableStateOf<String?>(null) }
             var autoLaunchTodayWorkout by remember { mutableStateOf(false) }
-            var scheduleList by remember { mutableStateOf(db.getAllScheduleItems()) }
-            val ringtones = remember { RingtoneRepository.getEffectiveRingtones(applicationContext, db) }
+            var scheduleList by remember { mutableStateOf<List<ScheduleItem>>(emptyList()) }
+            var ringtones by remember { mutableStateOf<List<RingtoneConfig>>(emptyList()) }
             val activeAlarm by AlarmStateHolder.activeAlarm.collectAsState()
             val inAppVerifyPlanId by AppForegroundState.pendingVerifyPlanId.collectAsState()
 
             var evalDialog by remember { mutableStateOf<Pair<String, String>?>(null) } // type to title
+
+            LaunchedEffect(profile.languageMode) {
+                withContext(Dispatchers.IO) {
+                    val items = db.getAllScheduleItems()
+                    val rings = RingtoneRepository.getEffectiveRingtones(
+                        AppLocale.localizedContext(applicationContext, profile.languageMode),
+                        db
+                    )
+                    scheduleList = items
+                    ringtones = rings
+                }
+            }
 
             LaunchedEffect(inAppVerifyPlanId) {
                 val pid = inAppVerifyPlanId
@@ -105,14 +152,46 @@ class MainActivity : ComponentActivity() {
                     subScreen = null
                     booksVerifyPlanId = pid
                     booksInitialSubTab = "verify"
-                    currentTab = NavTab.BOOKS
+                    currentTabName = NavTab.BOOKS.name
                     AppForegroundState.consumeInAppVerify()
                 }
             }
 
             LaunchedEffect(profile.isLoggedIn) {
                 if (profile.isLoggedIn) {
-                    AlarmScheduler.rescheduleAll(applicationContext)
+                    AlarmScheduler.rescheduleAllAsync(applicationContext)
+                    mainScope.launch(Dispatchers.IO) {
+                        BooksRepository.syncFromGitHub(applicationContext)
+                    }
+                }
+            }
+
+            // Auto-sync books when internet connectivity returns after being offline
+            DisposableEffect(Unit) {
+                val cm = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        mainScope.launch(Dispatchers.IO) {
+                            BooksRepository.syncFromGitHub(applicationContext)
+                        }
+                    }
+                }
+                val registered = try {
+                    val req = NetworkRequest.Builder()
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .build()
+                    cm?.registerNetworkCallback(req, callback)
+                    cm != null
+                } catch (_: Exception) {
+                    false
+                }
+                onDispose {
+                    if (registered) {
+                        try {
+                            cm?.unregisterNetworkCallback(callback)
+                        } catch (_: Exception) {
+                        }
+                    }
                 }
             }
 
@@ -121,29 +200,29 @@ class MainActivity : ComponentActivity() {
                 if (navTarget != null) {
                     when (navTarget) {
                         "athkar_or_prayer", "prayers" -> subScreen = "prayers"
-                        "schedule" -> { subScreen = null; currentTab = NavTab.SCHEDULE }
-                        "athkar" -> { subScreen = null; currentTab = NavTab.ATHKAR }
+                        "schedule" -> { subScreen = null; currentTabName = NavTab.SCHEDULE.name }
+                        "athkar" -> { subScreen = null; currentTabName = NavTab.ATHKAR.name }
                         "athkar_session" -> {
                             subScreen = null
                             athkarInitialSessionKey = pendingAthkarSessionKey.value ?: pendingEvalSubject.value
-                            currentTab = NavTab.ATHKAR
+                            currentTabName = NavTab.ATHKAR.name
                         }
-                        "exercises" -> { subScreen = null; autoLaunchTodayWorkout = false; currentTab = NavTab.EXERCISES }
-                        "exercise_today" -> { subScreen = null; autoLaunchTodayWorkout = true; currentTab = NavTab.EXERCISES }
-                        "quran" -> { subScreen = null; currentTab = NavTab.QURAN }
-                        "books" -> { subScreen = null; booksInitialSubTab = "library"; currentTab = NavTab.BOOKS }
+                        "exercises" -> { subScreen = null; autoLaunchTodayWorkout = false; currentTabName = NavTab.EXERCISES.name }
+                        "exercise_today" -> { subScreen = null; autoLaunchTodayWorkout = true; currentTabName = NavTab.EXERCISES.name }
+                        "quran" -> { subScreen = null; currentTabName = NavTab.QURAN.name }
+                        "books" -> { subScreen = null; booksInitialSubTab = "library"; currentTabName = NavTab.BOOKS.name }
                         "reading_verify" -> {
                             subScreen = null
                             booksVerifyPlanId = pendingVerifyPlanId.value
                             booksInitialSubTab = "verify"
-                            currentTab = NavTab.BOOKS
+                            currentTabName = NavTab.BOOKS.name
                         }
-                        "books_log" -> { subScreen = null; booksInitialSubTab = "log"; currentTab = NavTab.BOOKS }
-                        "settings" -> { subScreen = null; currentTab = NavTab.SETTINGS }
+                        "books_log" -> { subScreen = null; booksInitialSubTab = "log"; currentTabName = NavTab.BOOKS.name }
+                        "settings" -> { subScreen = null; currentTabName = NavTab.SETTINGS.name }
                         "evaluation" -> {
                             evalDialog = "study" to (pendingEvalSubject.value ?: studySubject)
                         }
-                        else -> { subScreen = null; currentTab = NavTab.HOME }
+                        else -> { subScreen = null; currentTabName = NavTab.HOME.name }
                     }
                     pendingNavTab.value = null
                 }
@@ -198,7 +277,7 @@ class MainActivity : ComponentActivity() {
                                                 val updated = profile.copy(section = if (profile.section == 1) 2 else 1)
                                                 prefs.saveProfile(updated)
                                                 profile = updated
-                                                AlarmScheduler.rescheduleAll(applicationContext)
+                                                AlarmScheduler.rescheduleAllAsync(applicationContext)
                                             },
                                             onToggleTheme = {
                                                 val updated = profile.copy(darkTheme = !profile.darkTheme)
@@ -213,7 +292,7 @@ class MainActivity : ComponentActivity() {
                                         currentTab = currentTab,
                                         onSelectTab = {
                                             subScreen = null
-                                            currentTab = it
+                                            currentTabName = it.name
                                         }
                                     )
                                 }
@@ -234,7 +313,7 @@ class MainActivity : ComponentActivity() {
                                             sub == "ringtones" -> RingtonesScreen(
                                                 db = db,
                                                 onBack = { subScreen = null },
-                                                onRingtonesUpdated = { AlarmScheduler.rescheduleAll(applicationContext) }
+                                                onRingtonesUpdated = { AlarmScheduler.rescheduleAllAsync(applicationContext) }
                                             )
                                             sub.startsWith("sec:") -> {
                                                 val key = sub.removePrefix("sec:")
@@ -264,7 +343,7 @@ class MainActivity : ComponentActivity() {
                                                     db = db,
                                                     scheduleItems = scheduleList,
                                                     initialSubject = studySubject,
-                                                    onNavigateTab = { currentTab = it },
+                                                    onNavigateTab = { currentTabName = it.name },
                                                     onOpenPrayers = { subScreen = "prayers" },
                                                     onCompleteStudy = { subj -> evalDialog = "study" to subj }
                                                 )
@@ -273,18 +352,24 @@ class MainActivity : ComponentActivity() {
                                                     selectedSection = profile.section,
                                                     availableRingtones = ringtones,
                                                     onUpsertItem = { item ->
-                                                        db.upsertScheduleItem(item)
-                                                        scheduleList = db.getAllScheduleItems()
-                                                        AlarmScheduler.rescheduleAll(applicationContext)
+                                                        mainScope.launch(Dispatchers.IO) {
+                                                            db.upsertScheduleItem(item)
+                                                            val updatedList = db.getAllScheduleItems()
+                                                            withContext(Dispatchers.Main) { scheduleList = updatedList }
+                                                            AlarmScheduler.rescheduleAllAsync(applicationContext)
+                                                        }
                                                     },
                                                     onDeleteItem = { id ->
-                                                        db.deleteScheduleItem(id)
-                                                        scheduleList = db.getAllScheduleItems()
-                                                        AlarmScheduler.rescheduleAll(applicationContext)
+                                                        mainScope.launch(Dispatchers.IO) {
+                                                            db.deleteScheduleItem(id)
+                                                            val updatedList = db.getAllScheduleItems()
+                                                            withContext(Dispatchers.Main) { scheduleList = updatedList }
+                                                            AlarmScheduler.rescheduleAllAsync(applicationContext)
+                                                        }
                                                     },
                                                     onStartStudy = { subj ->
                                                         studySubject = subj
-                                                        currentTab = NavTab.HOME
+                                                        currentTabName = NavTab.HOME.name
                                                     },
                                                     onOpenSettings = { subScreen = "sec:schedule" }
                                                 )
@@ -325,7 +410,7 @@ class MainActivity : ComponentActivity() {
                                                         val updated = profile.copy(languageMode = newMode)
                                                         prefs.saveProfile(updated)
                                                         profile = updated
-                                                        AlarmScheduler.rescheduleAll(applicationContext)
+                                                        AlarmScheduler.rescheduleAllAsync(applicationContext)
                                                     },
                                                     onOpenSectionSettings = { key -> subScreen = "sec:$key" },
                                                     onOpenRingtones = { subScreen = "ringtones" },
@@ -350,18 +435,20 @@ class MainActivity : ComponentActivity() {
                                 onDismiss = { evalDialog = null },
                                 onSave = { rating, note, completed ->
                                     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                                    db.insertEvaluation(
-                                        EvaluationRecord(
-                                            id = "eval_${System.currentTimeMillis()}",
-                                            type = activeEval.first,
-                                            title = activeEval.second,
-                                            rating = rating,
-                                            note = note,
-                                            completed = completed,
-                                            timestampMs = System.currentTimeMillis(),
-                                            dateStr = today
+                                    mainScope.launch(Dispatchers.IO) {
+                                        db.insertEvaluation(
+                                            EvaluationRecord(
+                                                id = "eval_${System.currentTimeMillis()}",
+                                                type = activeEval.first,
+                                                title = activeEval.second,
+                                                rating = rating,
+                                                note = note,
+                                                completed = completed,
+                                                timestampMs = System.currentTimeMillis(),
+                                                dateStr = today
+                                            )
                                         )
-                                    )
+                                    }
                                     evalDialog = null
                                 }
                             )

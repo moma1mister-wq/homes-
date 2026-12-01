@@ -16,8 +16,22 @@ import com.manara.studyorganizer.utils.AppLocale
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.Executors
 
 object AlarmScheduler {
+    private val schedulerExecutor = Executors.newSingleThreadExecutor()
+    private val schedulerLock = Any()
+
+    fun rescheduleAllAsync(context: Context, onDone: (() -> Unit)? = null) {
+        val appCtx = context.applicationContext
+        schedulerExecutor.execute {
+            try {
+                rescheduleAll(appCtx)
+            } finally {
+                onDone?.invoke()
+            }
+        }
+    }
     private fun dayToCalendarWeek(dayArabic: String): Int {
         return when (dayArabic) {
             "السبت" -> Calendar.SATURDAY
@@ -43,6 +57,12 @@ object AlarmScheduler {
     }
 
     fun rescheduleAll(context: Context) {
+        synchronized(schedulerLock) {
+            rescheduleAllInternal(context)
+        }
+    }
+
+    private fun rescheduleAllInternal(context: Context) {
         val rawCtx = context.applicationContext
         val db = StudyDatabaseHelper(rawCtx)
         val prefs = LocalPrefs(rawCtx)
@@ -249,18 +269,21 @@ object AlarmScheduler {
     }
 
     fun scheduleTestAlarmIn10Seconds(context: Context) {
-        val locCtx = AppLocale.localizedContext(context)
-        val db = StudyDatabaseHelper(locCtx)
-        val sound = RingtoneRepository.getSoundForSection(locCtx, db, "schedule")
-        val triggerAt = System.currentTimeMillis() + 10_000L
-        scheduleExact(
-            locCtx, 9999, triggerAt,
-            "test_alarm_${triggerAt}",
-            locCtx.getString(R.string.notif_title_test),
-            "settings",
-            sound,
-            locCtx.getString(R.string.notif_reason_test)
-        )
+        val appCtx = context.applicationContext
+        schedulerExecutor.execute {
+            val locCtx = AppLocale.localizedContext(appCtx)
+            val db = StudyDatabaseHelper(locCtx)
+            val sound = RingtoneRepository.getSoundForSection(locCtx, db, "schedule")
+            val triggerAt = System.currentTimeMillis() + 10_000L
+            scheduleExact(
+                locCtx, 9999, triggerAt,
+                "test_alarm_${triggerAt}",
+                locCtx.getString(R.string.notif_title_test),
+                "settings",
+                sound,
+                locCtx.getString(R.string.notif_reason_test)
+            )
+        }
     }
 
     fun scheduleExact(

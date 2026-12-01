@@ -56,7 +56,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 )
             )
             AppForegroundState.triggerInAppVerify(planId)
-            AlarmScheduler.rescheduleAll(context)
+            AlarmScheduler.rescheduleAllAsync(context.applicationContext)
             return
         }
 
@@ -85,6 +85,6 @@ class AlarmReceiver : BroadcastReceiver() {
             context.startService(svc)
         }
 
-        AlarmScheduler.rescheduleAll(context)
+        AlarmScheduler.rescheduleAllAsync(context.applicationContext)
     }
 }

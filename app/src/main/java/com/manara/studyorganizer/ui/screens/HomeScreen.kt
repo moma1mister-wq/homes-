@@ -65,7 +65,9 @@ import com.manara.studyorganizer.ui.theme.Purple600
 import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.White
 import com.manara.studyorganizer.utils.TimeFormat12h
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 @Composable
@@ -83,23 +85,29 @@ fun HomeScreen(
     var timerSeconds by remember { mutableIntStateOf(25 * 60) }
     var isRunning by remember { mutableStateOf(false) }
 
-    val coords = remember { readOfflineCoordinates(context, db) }
-    val adj = remember {
-        PrayerAdjustment(
-            fajr = db.getSectionSetting("prayers", "adj_fajr", "0").toIntOrNull() ?: 0,
-            sunrise = db.getSectionSetting("prayers", "adj_sunrise", "0").toIntOrNull() ?: 0,
-            dhuhr = db.getSectionSetting("prayers", "adj_dhuhr", "0").toIntOrNull() ?: 0,
-            asr = db.getSectionSetting("prayers", "adj_asr", "0").toIntOrNull() ?: 0,
-            maghrib = db.getSectionSetting("prayers", "adj_maghrib", "0").toIntOrNull() ?: 0,
-            isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
-        )
-    }
+    var coords by remember { mutableStateOf(30.0444 to 31.2357) }
+    var adj by remember { mutableStateOf(PrayerAdjustment()) }
     val isArabic = AppLocale.resolveIsArabic(context)
-    var prayerData by remember(isArabic) {
+    var prayerData by remember(coords, adj, isArabic) {
         mutableStateOf(EgyptianPrayerEngine.calculate(Calendar.getInstance(), coords.first, coords.second, adj, isArabic = isArabic))
     }
 
-    LaunchedEffect(isArabic) {
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            readOfflineCoordinates(context, db) to PrayerAdjustment(
+                fajr = db.getSectionSetting("prayers", "adj_fajr", "0").toIntOrNull() ?: 0,
+                sunrise = db.getSectionSetting("prayers", "adj_sunrise", "0").toIntOrNull() ?: 0,
+                dhuhr = db.getSectionSetting("prayers", "adj_dhuhr", "0").toIntOrNull() ?: 0,
+                asr = db.getSectionSetting("prayers", "adj_asr", "0").toIntOrNull() ?: 0,
+                maghrib = db.getSectionSetting("prayers", "adj_maghrib", "0").toIntOrNull() ?: 0,
+                isha = db.getSectionSetting("prayers", "adj_isha", "0").toIntOrNull() ?: 0
+            )
+        }
+        coords = loaded.first
+        adj = loaded.second
+    }
+
+    LaunchedEffect(coords, adj, isArabic) {
         while (true) {
             prayerData = EgyptianPrayerEngine.calculate(Calendar.getInstance(), coords.first, coords.second, adj, isArabic = isArabic)
             delay(30_000L)
@@ -112,7 +120,9 @@ fun HomeScreen(
             timerSeconds--
             if (timerSeconds == 0) {
                 isRunning = false
-                val studySound = RingtoneRepository.getSoundForSection(context, db, "schedule")
+                val studySound = withContext(Dispatchers.IO) {
+                    RingtoneRepository.getSoundForSection(context, db, "schedule")
+                }
                 NativeAudioPlayer.play(context, studySound, loop = true, asAlarm = true)
                 AlarmStateHolder.setActive(
                     ActiveAlarmUi(context.getString(R.string.study_alarm_title, selectedSubject), "home", studySound, selectedSubject)

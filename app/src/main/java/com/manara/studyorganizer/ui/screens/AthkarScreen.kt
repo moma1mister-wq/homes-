@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -104,6 +105,8 @@ import com.manara.studyorganizer.ui.theme.Rose500
 import com.manara.studyorganizer.ui.theme.White
 import com.manara.studyorganizer.utils.ArabicNormalizer
 import com.manara.studyorganizer.utils.TimeFormat12h
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -178,9 +181,24 @@ fun AthkarScreen(
 ) {
     val context = LocalContext.current
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
-    val sections = remember { AthkarRepository.getSections(context, db) }
-    val allItems = remember { AthkarRepository.getAll(context, db) }
-    val vibrateOnTap = remember { db.getSectionSetting("athkar", "vibrate_on_count", "1") == "1" }
+    var sections by remember { mutableStateOf<List<AthkarSectionInfo>>(emptyList()) }
+    var allItems by remember { mutableStateOf<List<AthkarEntry>>(emptyList()) }
+    var vibrateOnTap by remember { mutableStateOf(true) }
+    var isLoadingData by remember { mutableStateOf(true) }
+
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            Triple(
+                AthkarRepository.getSections(context, db),
+                AthkarRepository.getAll(context, db),
+                db.getSectionSetting("athkar", "vibrate_on_count", "1") == "1"
+            )
+        }
+        sections = loaded.first
+        allItems = loaded.second
+        vibrateOnTap = loaded.third
+        isLoadingData = false
+    }
 
     var selectedSectionKey by remember { mutableStateOf<String?>(null) }
     var activeSessionKey by remember { mutableStateOf<String?>(null) }
@@ -200,6 +218,11 @@ fun AthkarScreen(
         val curSession = activeSessionKey
         val curSection = selectedSectionKey
         when {
+            isLoadingData && curSession == null -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Emerald600)
+                }
+            }
             curSession != null -> {
                 AthkarExamSessionView(
                     db = db,
@@ -217,8 +240,10 @@ fun AthkarScreen(
             }
             curSection != null -> {
                 val sectionInfo = sections.firstOrNull { it.sectionKey == curSection }
-                val sectionItems = remember(curSection) {
-                    AthkarRepository.getItemsForSection(context, db, curSection)
+                val sectionItems by produceState<List<AthkarEntry>>(initialValue = emptyList(), key1 = curSection) {
+                    value = withContext(Dispatchers.IO) {
+                        AthkarRepository.getItemsForSection(context, db, curSection)
+                    }
                 }
                 AthkarSectionDetailView(
                     section = sectionInfo,
