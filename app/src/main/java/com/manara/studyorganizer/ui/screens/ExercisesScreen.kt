@@ -193,7 +193,7 @@ fun ExercisesScreen(
     var defaultLevel by remember { mutableStateOf("مبتدئ") }
     var defaultProgName by remember { mutableStateOf("كامل الجسم") }
     var completedByProg by remember { mutableStateOf<Map<String, Set<Int>>>(emptyMap()) }
-    var exerciseStats by remember { mutableStateOf(ExerciseOverallStats(0, 0, 0, 0, emptySet())) }
+    var exerciseStats by remember { mutableStateOf(ExerciseOverallStats(0, 0, 0, 0, 0, emptySet())) }
     var refreshRevision by remember { mutableIntStateOf(0) }
 
     var subTab by remember { mutableStateOf("programs") } // "programs" | "progress" | "library"

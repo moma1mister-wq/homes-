@@ -362,6 +362,7 @@ fun QuranScreen(
                     }
                 )
             }
+            }
 
             if (zoomScale > 1.03f) {
                 Surface(
