@@ -62,7 +62,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.manara.studyorganizer.R
 import com.manara.studyorganizer.alarm.AlarmScheduler
-import com.manara.studyorganizer.data.EvaluationEntry
+import com.manara.studyorganizer.data.EvaluationRecord
 import com.manara.studyorganizer.data.NotificationLogEntry
 import com.manara.studyorganizer.data.StudyDatabaseHelper
 import com.manara.studyorganizer.ui.theme.Emerald100
@@ -149,7 +149,7 @@ fun GeneralSettingsScreen(
     val scope = rememberCoroutineScope()
     val isArabic = AppLocale.resolveIsArabic(languageMode)
     var statsRange by remember { mutableIntStateOf(0) } // 0=daily, 1=weekly, 2=monthly
-    var evals by remember { mutableStateOf<List<EvaluationEntry>>(emptyList()) }
+    var evals by remember { mutableStateOf<List<EvaluationRecord>>(emptyList()) }
     var logs by remember { mutableStateOf<List<NotificationLogEntry>>(emptyList()) }
     var permSnap by remember { mutableStateOf(PermSnapshot(false, false, false, false)) }
     var statusBanner by remember { mutableStateOf("") }

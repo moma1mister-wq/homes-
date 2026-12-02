@@ -77,7 +77,7 @@ import com.manara.studyorganizer.R
 import com.manara.studyorganizer.utils.AppLocale
 import com.manara.studyorganizer.data.ExerciseEntry
 import com.manara.studyorganizer.data.ExerciseProgram
-import com.manara.studyorganizer.data.ExerciseStats
+import com.manara.studyorganizer.data.ExerciseOverallStats
 import com.manara.studyorganizer.data.ExercisesRepository
 import com.manara.studyorganizer.data.ProgramDay
 import com.manara.studyorganizer.data.StudyDatabaseHelper
@@ -193,7 +193,7 @@ fun ExercisesScreen(
     var defaultLevel by remember { mutableStateOf("مبتدئ") }
     var defaultProgName by remember { mutableStateOf("كامل الجسم") }
     var completedByProg by remember { mutableStateOf<Map<String, Set<Int>>>(emptyMap()) }
-    var exerciseStats by remember { mutableStateOf(ExerciseStats(0, 0, 0, 0, emptySet())) }
+    var exerciseStats by remember { mutableStateOf(ExerciseOverallStats(0, 0, 0, 0, emptySet())) }
     var refreshRevision by remember { mutableIntStateOf(0) }
 
     var subTab by remember { mutableStateOf("programs") } // "programs" | "progress" | "library"
@@ -221,7 +221,7 @@ fun ExercisesScreen(
         defaultProgName = loaded[3] as String
         @Suppress("UNCHECKED_CAST")
         completedByProg = loaded[4] as Map<String, Set<Int>>
-        exerciseStats = loaded[5] as ExerciseStats
+        exerciseStats = loaded[5] as ExerciseOverallStats
         if (!userPickedLevel) selectedLevel = defaultLevel
         isLoadingData = false
     }
