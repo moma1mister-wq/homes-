@@ -14,20 +14,17 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -79,57 +76,87 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 
-private data class PermItem(val key: String, val name: String, val desc: String, val granted: Boolean)
-
-private data class PermSnapshot(
-    val hasNotif: Boolean,
-    val hasExactAlarm: Boolean,
-    val hasLocation: Boolean,
-    val hasBatteryExemption: Boolean
+private data class SettingsPermRow(
+    val key: String,
+    val title: String,
+    val description: String,
+    val granted: Boolean
 )
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+private data class SettingsPermState(
+    val notifications: Boolean = false,
+    val exactAlarm: Boolean = false,
+    val location: Boolean = false,
+    val battery: Boolean = false
+)
+
+private data class SettingsLoadedData(
+    val evaluations: List<EvaluationRecord> = emptyList(),
+    val logs: List<NotificationLogEntry> = emptyList(),
+    val permissions: SettingsPermState = SettingsPermState()
+)
+
+private tailrec fun Context.unwrapActivity(): Activity? = when (this) {
     is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
+    is ContextWrapper -> baseContext.unwrapActivity()
     else -> null
 }
 
-private fun readPermissionSnapshot(context: Context): PermSnapshot {
+private fun queryPermissionsSafe(context: Context): SettingsPermState {
     val appCtx = context.applicationContext
-    val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-    val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    val hasNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    val hasExactAlarm = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || try {
-        am?.canScheduleExactAlarms() == true
-    } catch (_: Exception) {
+    val notif = try {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) {
         false
     }
-    val hasLocation = ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-    val hasBattery = try {
+    val exact = try {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            true
+        } else {
+            val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            am?.canScheduleExactAlarms() == true
+        }
+    } catch (_: Throwable) {
+        false
+    }
+    val loc = try {
+        ContextCompat.checkSelfPermission(appCtx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) {
+        false
+    }
+    val battery = try {
+        val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         pm?.isIgnoringBatteryOptimizations(appCtx.packageName) == true
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         false
     }
-    return PermSnapshot(hasNotif, hasExactAlarm, hasLocation, hasBattery)
+    return SettingsPermState(
+        notifications = notif,
+        exactAlarm = exact,
+        location = loc,
+        battery = battery
+    )
 }
 
-private fun safeLaunchSettings(context: Context, intent: Intent) {
-    val activity = context.findActivity()
+private fun openSystemSettingsSafe(context: Context, intent: Intent) {
+    val activity = context.unwrapActivity()
     try {
-        if (activity != null) {
+        if (activity != null && !activity.isFinishing) {
             activity.startActivity(intent)
         } else {
-            context.applicationContext.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.applicationContext.startActivity(
+                Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         try {
             val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.parse("package:${context.packageName}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            (activity ?: context.applicationContext).startActivity(fallback)
-        } catch (_: Exception) {
+            context.applicationContext.startActivity(fallback)
+        } catch (_: Throwable) {
         }
     }
 }
@@ -148,34 +175,36 @@ fun GeneralSettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isArabic = AppLocale.resolveIsArabic(languageMode)
+
     var statsRange by remember { mutableIntStateOf(0) } // 0=daily, 1=weekly, 2=monthly
-    var evals by remember { mutableStateOf<List<EvaluationRecord>>(emptyList()) }
-    var logs by remember { mutableStateOf<List<NotificationLogEntry>>(emptyList()) }
-    var permSnap by remember { mutableStateOf(PermSnapshot(false, false, false, false)) }
+    var loadedData by remember { mutableStateOf(SettingsLoadedData()) }
     var statusBanner by remember { mutableStateOf("") }
-    var permRefreshTick by remember { mutableIntStateOf(0) }
+    var permRefreshSignal by remember { mutableIntStateOf(0) }
 
+    // Load all SQLite & Binder permission checks strictly off the Main Thread
     LaunchedEffect(Unit) {
-        val (loadedEvals, loadedLogs, snap) = withContext(Dispatchers.IO) {
-            Triple(db.getEvaluations(), db.getNotificationLogs(), readPermissionSnapshot(context))
+        val data = withContext(Dispatchers.IO) {
+            val evals = try { db.getEvaluations() } catch (_: Throwable) { emptyList() }
+            val logs = try { db.getNotificationLogs() } catch (_: Throwable) { emptyList() }
+            val perms = queryPermissionsSafe(context)
+            SettingsLoadedData(evals, logs, perms)
         }
-        evals = loadedEvals
-        logs = loadedLogs
-        permSnap = snap
+        loadedData = data
     }
 
-    LaunchedEffect(permRefreshTick) {
-        if (permRefreshTick > 0) {
-            permSnap = withContext(Dispatchers.IO) { readPermissionSnapshot(context) }
+    LaunchedEffect(permRefreshSignal) {
+        if (permRefreshSignal > 0) {
+            val freshPerms = withContext(Dispatchers.IO) { queryPermissionsSafe(context) }
+            loadedData = loadedData.copy(permissions = freshPerms)
         }
     }
 
-    val lifecycleOwner = remember(context) { context.findActivity() as? LifecycleOwner }
+    val lifecycleOwner = remember(context) { context.unwrapActivity() as? LifecycleOwner }
     DisposableEffect(lifecycleOwner) {
         if (lifecycleOwner == null) return@DisposableEffect onDispose {}
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                permRefreshTick++
+                permRefreshSignal++
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -185,7 +214,7 @@ fun GeneralSettingsScreen(
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
-        permRefreshTick++
+        permRefreshSignal++
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -193,16 +222,16 @@ fun GeneralSettingsScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                val ok = try {
+                val success = try {
                     val json = db.exportBackupJson()
-                    context.contentResolver.openOutputStream(uri)?.use {
-                        it.write(json.toByteArray(Charsets.UTF_8))
+                    context.contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(json.toByteArray(Charsets.UTF_8))
                     }
                     true
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     false
                 }
-                if (ok) {
+                if (success) {
                     withContext(Dispatchers.Main) {
                         statusBanner = context.getString(R.string.settings_backup_done)
                     }
@@ -216,18 +245,18 @@ fun GeneralSettingsScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                val newEvals = try {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                        db.importBackupJson(it.readText())
+                val restoredEvals = try {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                        db.importBackupJson(reader.readText())
                     }
                     AlarmScheduler.rescheduleAll(context.applicationContext)
                     db.getEvaluations()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                     null
                 }
-                if (newEvals != null) {
+                if (restoredEvals != null) {
                     withContext(Dispatchers.Main) {
-                        evals = newEvals
+                        loadedData = loadedData.copy(evaluations = restoredEvals)
                         statusBanner = context.getString(R.string.settings_restore_done)
                     }
                 }
@@ -235,19 +264,16 @@ fun GeneralSettingsScreen(
         }
     }
 
-    val hasNotif = permSnap.hasNotif
-    val hasExactAlarm = permSnap.hasExactAlarm
-    val hasLocation = permSnap.hasLocation
-    val hasBatteryExemption = permSnap.hasBatteryExemption
-
-    val nowMs = System.currentTimeMillis()
+    val nowMs = remember(loadedData.evaluations, statsRange) { System.currentTimeMillis() }
     val rangeMs = when (statsRange) {
         0 -> 24L * 3600_000L
         1 -> 7L * 24L * 3600_000L
         else -> 30L * 24L * 3600_000L
     }
-    val rangeEvals = remember(evals, statsRange) { evals.filter { nowMs - it.timestampMs <= rangeMs } }
-    val doneCount = rangeEvals.count { it.completed }
+    val rangeEvals = remember(loadedData.evaluations, statsRange, nowMs) {
+        loadedData.evaluations.filter { nowMs - it.timestampMs <= rangeMs }
+    }
+    val doneCount = remember(rangeEvals) { rangeEvals.count { it.completed } }
     val commitmentPct = if (rangeEvals.isEmpty()) 0 else (doneCount * 100 / rangeEvals.size)
 
     LazyColumn(
@@ -255,7 +281,8 @@ fun GeneralSettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 90.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
+        // 1. General Appearance & Language
+        item(key = "general_card") {
             Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.settings_general_title), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
@@ -278,7 +305,7 @@ fun GeneralSettingsScreen(
                                     modifier = Modifier.weight(1f).clickable { onChangeLanguage(modeKey) }
                                 ) {
                                     Text(
-                                        modeLabel,
+                                        text = modeLabel,
                                         color = if (selected) White else Purple700,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
@@ -297,8 +324,8 @@ fun GeneralSettingsScreen(
             }
         }
 
-        // Quick Links to Isolated Section Settings & Ringtones
-        item {
+        // 2. Section Settings & Ringtones Links
+        item(key = "sections_card") {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.settings_sections_links), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
@@ -307,7 +334,9 @@ fun GeneralSettingsScreen(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.settings_ringtones_btn), color = White, fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text(stringResource(R.string.settings_ringtones_btn), color = White, fontWeight = FontWeight.Bold)
+                    }
 
                     val links = listOf(
                         "prayers" to stringResource(R.string.settings_sec_prayers),
@@ -325,7 +354,14 @@ fun GeneralSettingsScreen(
                                     color = Purple100,
                                     modifier = Modifier.weight(1f).clickable { onOpenSectionSettings(key) }
                                 ) {
-                                    Text(label, color = Purple700, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(10.dp))
+                                    Text(
+                                        text = label,
+                                        color = Purple700,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
                                 }
                             }
                         }
@@ -334,8 +370,8 @@ fun GeneralSettingsScreen(
             }
         }
 
-        // Statistics & Commitment Chart
-        item {
+        // 3. Commitment Stats & Chart
+        item(key = "stats_card") {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -347,18 +383,25 @@ fun GeneralSettingsScreen(
                             stringResource(R.string.freq_daily),
                             stringResource(R.string.freq_weekly),
                             stringResource(R.string.range_monthly)
-                        ).forEachIndexed { i, lbl ->
-                            val sel = statsRange == i
+                        ).forEachIndexed { idx, lbl ->
+                            val sel = statsRange == idx
                             Surface(
                                 shape = CircleShape,
                                 color = if (sel) Purple700 else Purple100,
-                                modifier = Modifier.weight(1f).clickable { statsRange = i }
+                                modifier = Modifier.weight(1f).clickable { statsRange = idx }
                             ) {
-                                Text(lbl, color = if (sel) White else Purple700, fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp))
+                                Text(
+                                    text = lbl,
+                                    color = if (sel) White else Purple700,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(8.dp)
+                                )
                             }
                         }
                     }
-                    // Bar Chart Canvas
+
                     val buckets = remember(rangeEvals) {
                         val arr = IntArray(5)
                         rangeEvals.forEach { e ->
@@ -371,36 +414,43 @@ fun GeneralSettingsScreen(
                     Canvas(modifier = Modifier.fillMaxWidth().height(90.dp)) {
                         val barW = size.width / 7f
                         buckets.forEachIndexed { idx, count ->
-                            val h = (count.toFloat() / maxVal) * (size.height - 12f)
+                            val h = (count.toFloat() / maxVal) * (size.height - 12f).coerceAtLeast(1f)
                             val x = barW * (idx + 1)
                             drawRoundRect(
                                 color = if (idx >= 3) Emerald600 else Purple700,
-                                topLeft = Offset(x, size.height - h),
+                                topLeft = Offset(x, (size.height - h).coerceAtLeast(0f)),
                                 size = Size(barW * 0.65f, h.coerceAtLeast(6f)),
                                 cornerRadius = CornerRadius(10f, 10f)
                             )
                         }
                     }
-                    Text(stringResource(R.string.settings_evals_summary, rangeEvals.size, doneCount), fontSize = 12.sp, color = Purple600, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = stringResource(R.string.settings_evals_summary, rangeEvals.size, doneCount),
+                        fontSize = 12.sp,
+                        color = Purple600,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
 
-        // Permissions List & Explanations
-        item {
+        // 4. Permissions
+        item(key = "permissions_card") {
+            val perms = loadedData.permissions
+            val rows = listOf(
+                SettingsPermRow("notif", stringResource(R.string.perm_notifications), stringResource(R.string.perm_notifications_desc), perms.notifications),
+                SettingsPermRow("exact", stringResource(R.string.perm_exact_alarms), stringResource(R.string.perm_exact_alarms_desc), perms.exactAlarm),
+                SettingsPermRow("loc", stringResource(R.string.perm_location), stringResource(R.string.perm_location_desc), perms.location),
+                SettingsPermRow("bat", stringResource(R.string.perm_battery), stringResource(R.string.perm_battery_desc), perms.battery)
+            )
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.settings_permissions), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                    listOf(
-                        PermItem("notif", stringResource(R.string.perm_notifications), stringResource(R.string.perm_notifications_desc), hasNotif),
-                        PermItem("exact", stringResource(R.string.perm_exact_alarms), stringResource(R.string.perm_exact_alarms_desc), hasExactAlarm),
-                        PermItem("loc", stringResource(R.string.perm_location), stringResource(R.string.perm_location_desc), hasLocation),
-                        PermItem("bat", stringResource(R.string.perm_battery), stringResource(R.string.perm_battery_desc), hasBatteryExemption)
-                    ).forEach { pItem ->
+                    rows.forEach { pItem ->
                         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(pItem.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                Text(pItem.desc, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(pItem.title, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                Text(pItem.description, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Surface(
                                 shape = CircleShape,
@@ -412,11 +462,11 @@ fun GeneralSettingsScreen(
                                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
                                                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                                             }.toTypedArray()
-                                            try { permLauncher.launch(reqs) } catch (_: Exception) {}
+                                            try { permLauncher.launch(reqs) } catch (_: Throwable) {}
                                         }
                                         "exact" -> {
                                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                                safeLaunchSettings(
+                                                openSystemSettingsSafe(
                                                     context,
                                                     Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                                                         data = Uri.parse("package:${context.packageName}")
@@ -425,7 +475,7 @@ fun GeneralSettingsScreen(
                                             }
                                         }
                                         "bat" -> {
-                                            safeLaunchSettings(
+                                            openSystemSettingsSafe(
                                                 context,
                                                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                                             )
@@ -447,33 +497,43 @@ fun GeneralSettingsScreen(
             }
         }
 
-        // Test Alarm & Backup
-        item {
+        // 5. Test Notification, Backup & Logout
+        item(key = "actions_card") {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
                         onClick = {
-                            AlarmScheduler.scheduleTestAlarmIn10Seconds(context)
+                            AlarmScheduler.scheduleTestAlarmIn10Seconds(context.applicationContext)
                             statusBanner = context.getString(R.string.settings_test_alarm_msg)
                         },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Emerald600),
                         modifier = Modifier.fillMaxWidth().height(48.dp)
-                    ) { Text(stringResource(R.string.settings_test_alarm_btn), color = White, fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text(stringResource(R.string.settings_test_alarm_btn), color = White, fontWeight = FontWeight.Bold)
+                    }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = { exportLauncher.launch("study_organizer_backup.json") },
+                            onClick = {
+                                try { exportLauncher.launch("study_organizer_backup.json") } catch (_: Throwable) {}
+                            },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Purple700),
                             modifier = Modifier.weight(1f)
-                        ) { Text(stringResource(R.string.settings_backup), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        ) {
+                            Text(stringResource(R.string.settings_backup), color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                         Button(
-                            onClick = { importLauncher.launch(arrayOf("application/json")) },
+                            onClick = {
+                                try { importLauncher.launch(arrayOf("application/json")) } catch (_: Throwable) {}
+                            },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = Purple100),
                             modifier = Modifier.weight(1f)
-                        ) { Text(stringResource(R.string.settings_restore), color = Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        ) {
+                            Text(stringResource(R.string.settings_restore), color = Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
 
                     Button(
@@ -481,32 +541,51 @@ fun GeneralSettingsScreen(
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(containerColor = Rose500),
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(stringResource(R.string.settings_logout), color = White, fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text(stringResource(R.string.settings_logout), color = White, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
 
-        // Diagnostic Log
-        item {
+        // 6. Diagnostic Notification Log Header
+        item(key = "log_header") {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(stringResource(R.string.settings_notif_log, logs.size), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                    Surface(shape = CircleShape, color = Purple100, modifier = Modifier.clickable {
-                        scope.launch(Dispatchers.IO) {
-                            val fresh = db.getNotificationLogs()
-                            withContext(Dispatchers.Main) { logs = fresh }
+                    Text(stringResource(R.string.settings_notif_log, loadedData.logs.size), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    Surface(
+                        shape = CircleShape,
+                        color = Purple100,
+                        modifier = Modifier.clickable {
+                            scope.launch(Dispatchers.IO) {
+                                val fresh = try { db.getNotificationLogs() } catch (_: Throwable) { emptyList() }
+                                withContext(Dispatchers.Main) {
+                                    loadedData = loadedData.copy(logs = fresh)
+                                }
+                            }
                         }
-                    }) {
-                        Text(stringResource(R.string.action_refresh), color = Purple700, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_refresh),
+                            color = Purple700,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
                     }
                 }
             }
         }
-        items(logs.take(50), key = { it.id }) { log ->
+
+        // 7. Diagnostic Notification Log Items
+        itemsIndexed(
+            items = loadedData.logs.take(50),
+            key = { idx, log -> "${log.id}_$idx" }
+        ) { _, log ->
             val cal = Calendar.getInstance().apply { timeInMillis = log.timestampMs }
             val timeStr = TimeFormat12h.format(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), isArabic)
             Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
@@ -517,7 +596,11 @@ fun GeneralSettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(log.title, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("${AppLocale.statusLabel(context, log.status)} • ${log.reason}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = "${AppLocale.statusLabel(context, log.status)} • ${log.reason}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Text(timeStr, fontSize = 12.sp, color = Purple700, fontWeight = FontWeight.Bold)
                 }
