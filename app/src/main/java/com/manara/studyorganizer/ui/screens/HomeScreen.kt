@@ -240,7 +240,10 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .size(46.dp)
@@ -251,7 +254,7 @@ fun HomeScreen(
                                 Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = Purple700, modifier = Modifier.size(24.dp))
                             }
                             Spacer(modifier = Modifier.width(12.dp))
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     stringResource(R.string.home_today_schedule, AppLocale.dayName(context, todayName)),
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -266,7 +269,15 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        Text(stringResource(R.string.nav_schedule), color = Emerald600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.nav_schedule),
+                            color = Emerald600,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
