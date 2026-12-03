@@ -13,6 +13,7 @@ import com.manara.studyorganizer.data.StudyDatabaseHelper
 import com.manara.studyorganizer.prayer.EgyptianPrayerEngine
 import com.manara.studyorganizer.prayer.PrayerAdjustment
 import com.manara.studyorganizer.utils.AppLocale
+import com.manara.studyorganizer.utils.CrashLogger
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -27,8 +28,13 @@ object AlarmScheduler {
         schedulerExecutor.execute {
             try {
                 rescheduleAll(appCtx)
+            } catch (t: Throwable) {
+                CrashLogger.recordCaught(appCtx, "AlarmScheduler.rescheduleAllAsync", t)
             } finally {
-                onDone?.invoke()
+                try {
+                    onDone?.invoke()
+                } catch (_: Throwable) {
+                }
             }
         }
     }
@@ -58,7 +64,11 @@ object AlarmScheduler {
 
     fun rescheduleAll(context: Context) {
         synchronized(schedulerLock) {
-            rescheduleAllInternal(context)
+            try {
+                rescheduleAllInternal(context)
+            } catch (t: Throwable) {
+                CrashLogger.recordCaught(context.applicationContext, "AlarmScheduler.rescheduleAll", t)
+            }
         }
     }
 
@@ -107,10 +117,10 @@ object AlarmScheduler {
         AthkarRepository.ensureSeeded(appCtx, db)
         val athkarSound = RingtoneRepository.getSoundForSection(appCtx, db, "athkar")
         val athkarSchedules = db.getAthkarSchedules()
-        val fajrMin = prayerTimes.slots.first { it.key == "fajr" }.minutesFromMidnight
+        val fajrMin = prayerTimes.slots.firstOrNull { it.key == "fajr" }?.minutesFromMidnight ?: 300
         val sunriseMin = prayerTimes.sunriseMinutes
-        val asrMin = prayerTimes.slots.first { it.key == "asr" }.minutesFromMidnight
-        val maghribMin = prayerTimes.slots.first { it.key == "maghrib" }.minutesFromMidnight
+        val asrMin = prayerTimes.slots.firstOrNull { it.key == "asr" }?.minutesFromMidnight ?: 930
+        val maghribMin = prayerTimes.slots.firstOrNull { it.key == "maghrib" }?.minutesFromMidnight ?: 1080
 
         athkarSchedules.forEachIndexed { idx, cfg ->
             val reqCode = 200 + idx
@@ -271,18 +281,42 @@ object AlarmScheduler {
     fun scheduleTestAlarmIn10Seconds(context: Context) {
         val appCtx = context.applicationContext
         schedulerExecutor.execute {
-            val locCtx = AppLocale.localizedContext(appCtx)
-            val db = StudyDatabaseHelper(locCtx)
-            val sound = RingtoneRepository.getSoundForSection(locCtx, db, "schedule")
-            val triggerAt = System.currentTimeMillis() + 10_000L
-            scheduleExact(
-                locCtx, 9999, triggerAt,
-                "test_alarm_${triggerAt}",
-                locCtx.getString(R.string.notif_title_test),
-                "settings",
-                sound,
-                locCtx.getString(R.string.notif_reason_test)
-            )
+            try {
+                val locCtx = AppLocale.localizedContext(appCtx)
+                val db = StudyDatabaseHelper(locCtx)
+                val sound = RingtoneRepository.getSoundForSection(locCtx, db, "schedule")
+                val triggerAt = System.currentTimeMillis() + 10_000L
+                scheduleExact(
+                    locCtx, 9999, triggerAt,
+                    "test_alarm_${triggerAt}",
+                    locCtx.getString(R.string.notif_title_test),
+                    "settings",
+                    sound,
+                    locCtx.getString(R.string.notif_reason_test)
+                )
+            } catch (t: Throwable) {
+                CrashLogger.recordCaught(appCtx, "AlarmScheduler.testAlarm", t)
+            }
+        }
+    }
+
+    private fun setAlarmSafe(context: Context, am: AlarmManager, triggerAtMillis: Long, pi: PendingIntent) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (am.canScheduleExactAlarms()) {
+                    try {
+                        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                    } catch (_: SecurityException) {
+                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                    }
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                }
+            } else {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }
+        } catch (t: Throwable) {
+            CrashLogger.recordCaught(context, "AlarmManager.setAlarmSafe", t)
         }
     }
 
@@ -311,14 +345,7 @@ object AlarmScheduler {
         val pi = PendingIntent.getBroadcast(
             context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-        } else {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-        }
+        setAlarmSafe(context, am, triggerAtMillis, pi)
     }
 
     private fun scheduleReadingAutoFail(
@@ -340,11 +367,7 @@ object AlarmScheduler {
         val pi = PendingIntent.getBroadcast(
             context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-        } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-        }
+        setAlarmSafe(context, am, triggerAtMillis, pi)
     }
 
     fun cancelReadingAutoFailForPlan(context: Context, planId: String) {
@@ -353,10 +376,13 @@ object AlarmScheduler {
     }
 
     private fun cancelReadingAutoFail(context: Context, requestCode: Int) {
-        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent(context, ReadingAutoFailReceiver::class.java)
-        val pi = PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
-        if (pi != null) am.cancel(pi)
+        try {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, ReadingAutoFailReceiver::class.java)
+            val pi = PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+            if (pi != null) am.cancel(pi)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun scheduleAthkarWindowEnd(
@@ -378,25 +404,27 @@ object AlarmScheduler {
         val pi = PendingIntent.getBroadcast(
             context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-        } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-        }
+        setAlarmSafe(context, am, triggerAtMillis, pi)
     }
 
     private fun cancelAthkarWindowEnd(context: Context, requestCode: Int) {
-        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent(context, AthkarWindowEndReceiver::class.java)
-        val pi = PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
-        if (pi != null) am.cancel(pi)
+        try {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, AthkarWindowEndReceiver::class.java)
+            val pi = PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+            if (pi != null) am.cancel(pi)
+        } catch (_: Throwable) {
+        }
     }
 
     fun cancelExact(context: Context, requestCode: Int) {
-        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val intent = Intent(context, AlarmReceiver::class.java)
-        val pi = PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
-        if (pi != null) am.cancel(pi)
+        try {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, AlarmReceiver::class.java)
+            val pi = PendingIntent.getBroadcast(context, requestCode, intent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+            if (pi != null) am.cancel(pi)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun nextDailyCalendar(hour24: Int, minute: Int): Calendar {

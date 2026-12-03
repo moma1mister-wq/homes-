@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.manara.studyorganizer.utils.AppLocale
+import com.manara.studyorganizer.utils.CrashLogger
 import com.manara.studyorganizer.alarm.AlarmPlaybackService
 import com.manara.studyorganizer.alarm.AlarmScheduler
 import com.manara.studyorganizer.alarm.AlarmStateHolder
@@ -50,7 +51,9 @@ import com.manara.studyorganizer.data.LocalPrefs
 import com.manara.studyorganizer.data.ScheduleItem
 import com.manara.studyorganizer.data.RingtoneConfig
 import com.manara.studyorganizer.data.StudyDatabaseHelper
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.manara.studyorganizer.ui.components.AlarmBanner
@@ -93,6 +96,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLogger.install(applicationContext)
         if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy.Builder()
@@ -134,15 +138,30 @@ class MainActivity : ComponentActivity() {
 
             var evalDialog by remember { mutableStateOf<Pair<String, String>?>(null) } // type to title
 
+            LaunchedEffect(currentTabName, subScreen) {
+                CrashLogger.currentScreen = subScreen ?: currentTabName
+            }
+
+            val bgExceptionHandler = remember {
+                CoroutineExceptionHandler { _, throwable ->
+                    CrashLogger.recordCaught(applicationContext, "MainActivity.BgCoroutine", throwable)
+                }
+            }
+
             LaunchedEffect(profile.languageMode) {
-                withContext(Dispatchers.IO) {
-                    val items = db.getAllScheduleItems()
-                    val rings = RingtoneRepository.getEffectiveRingtones(
-                        AppLocale.localizedContext(applicationContext, profile.languageMode),
-                        db
-                    )
+                try {
+                    val (items, rings) = withContext(Dispatchers.IO) {
+                        val loadedItems = db.getAllScheduleItems()
+                        val loadedRings = RingtoneRepository.getEffectiveRingtones(
+                            AppLocale.localizedContext(applicationContext, profile.languageMode),
+                            db
+                        )
+                        loadedItems to loadedRings
+                    }
                     scheduleList = items
                     ringtones = rings
+                } catch (t: Throwable) {
+                    CrashLogger.recordCaught(applicationContext, "MainActivity.LoadScheduleAndRingtones", t)
                 }
             }
 
@@ -157,11 +176,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Stagger non-critical startup work sequentially after initial UI settles
             LaunchedEffect(profile.isLoggedIn) {
                 if (profile.isLoggedIn) {
+                    delay(1200L)
                     AlarmScheduler.rescheduleAllAsync(applicationContext)
-                    mainScope.launch(Dispatchers.IO) {
+                    delay(1500L)
+                    try {
                         BooksRepository.syncFromGitHub(applicationContext)
+                    } catch (t: Throwable) {
+                        CrashLogger.recordCaught(applicationContext, "MainActivity.StartupBooksSync", t)
                     }
                 }
             }
@@ -169,9 +193,13 @@ class MainActivity : ComponentActivity() {
             // Auto-sync books when internet connectivity returns after being offline
             DisposableEffect(Unit) {
                 val cm = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                var lastSyncTriggerMs = System.currentTimeMillis()
                 val callback = object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
-                        mainScope.launch(Dispatchers.IO) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastSyncTriggerMs < 5_000L) return
+                        lastSyncTriggerMs = now
+                        mainScope.launch(Dispatchers.IO + bgExceptionHandler) {
                             BooksRepository.syncFromGitHub(applicationContext)
                         }
                     }

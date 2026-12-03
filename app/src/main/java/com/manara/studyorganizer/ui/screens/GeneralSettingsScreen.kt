@@ -3,6 +3,8 @@ package com.manara.studyorganizer.ui.screens
 import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -15,24 +17,30 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +78,8 @@ import com.manara.studyorganizer.ui.theme.Purple700
 import com.manara.studyorganizer.ui.theme.Rose500
 import com.manara.studyorganizer.ui.theme.White
 import com.manara.studyorganizer.utils.AppLocale
+import com.manara.studyorganizer.utils.CrashLogEntry
+import com.manara.studyorganizer.utils.CrashLogger
 import com.manara.studyorganizer.utils.TimeFormat12h
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,6 +103,7 @@ private data class SettingsPermState(
 private data class SettingsLoadedData(
     val evaluations: List<EvaluationRecord> = emptyList(),
     val logs: List<NotificationLogEntry> = emptyList(),
+    val crashLogs: List<CrashLogEntry> = emptyList(),
     val permissions: SettingsPermState = SettingsPermState()
 )
 
@@ -180,14 +191,16 @@ fun GeneralSettingsScreen(
     var loadedData by remember { mutableStateOf(SettingsLoadedData()) }
     var statusBanner by remember { mutableStateOf("") }
     var permRefreshSignal by remember { mutableIntStateOf(0) }
+    var showCrashLogScreen by remember { mutableStateOf(false) }
 
     // Load all SQLite & Binder permission checks strictly off the Main Thread
     LaunchedEffect(Unit) {
         val data = withContext(Dispatchers.IO) {
             val evals = try { db.getEvaluations() } catch (_: Throwable) { emptyList() }
             val logs = try { db.getNotificationLogs() } catch (_: Throwable) { emptyList() }
+            val crashes = try { CrashLogger.getLogs(context) } catch (_: Throwable) { emptyList() }
             val perms = queryPermissionsSafe(context)
-            SettingsLoadedData(evals, logs, perms)
+            SettingsLoadedData(evals, logs, crashes, perms)
         }
         loadedData = data
     }
@@ -275,6 +288,105 @@ fun GeneralSettingsScreen(
     }
     val doneCount = remember(rangeEvals) { rangeEvals.count { it.completed } }
     val commitmentPct = if (rangeEvals.isEmpty()) 0 else (doneCount * 100 / rangeEvals.size)
+
+    if (showCrashLogScreen) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 90.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "crash_header") {
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(stringResource(R.string.crash_log_title), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                            TextButton(onClick = { showCrashLogScreen = false }) {
+                                Text(stringResource(R.string.action_back), color = Purple700, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val txt = CrashLogger.formatAllForCopy(context)
+                                    if (txt.isNotBlank()) {
+                                        try {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("CrashLogs", txt))
+                                            statusBanner = context.getString(R.string.crash_log_copied)
+                                        } catch (_: Throwable) {
+                                        }
+                                    }
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(containerColor = Purple700),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.crash_log_copy), color = White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch(Dispatchers.IO) {
+                                        CrashLogger.clearLogs(context)
+                                        withContext(Dispatchers.Main) {
+                                            loadedData = loadedData.copy(crashLogs = emptyList())
+                                        }
+                                    }
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.crash_log_clear), color = Rose500, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                        if (statusBanner.isNotBlank()) {
+                            Text(statusBanner, color = Emerald600, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            if (loadedData.crashLogs.isEmpty()) {
+                item(key = "crash_empty") {
+                    Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+                        Text(
+                            text = stringResource(R.string.crash_log_empty),
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                            textAlign = TextAlign.Center,
+                            color = Emerald600,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    items = loadedData.crashLogs,
+                    key = { idx, c -> "${c.timestampMs}_$idx" }
+                ) { _, entry ->
+                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 3.dp) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                                Text(entry.formattedTime, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Rose500)
+                                Text(stringResource(R.string.crash_log_screen, entry.screen), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Purple700)
+                            }
+                            Text(entry.message, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = entry.stackTrace,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -534,6 +646,19 @@ fun GeneralSettingsScreen(
                         ) {
                             Text(stringResource(R.string.settings_restore), color = Purple700, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
+                    }
+
+                    Button(
+                        onClick = { showCrashLogScreen = true },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Purple100),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "${stringResource(R.string.crash_log_open)} (${loadedData.crashLogs.size})",
+                            color = Purple700,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
                     Button(

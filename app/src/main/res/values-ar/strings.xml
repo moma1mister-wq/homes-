@@ -392,4 +392,12 @@
     <string name="log_status_opened_in_app">فتح مباشر داخل التطبيق</string>
     <string name="log_reason_opened_in_app">المستخدم داخل التطبيق وقت التحقق</string>
     <string name="log_status_auto_missed">غير منجز تلقائياً</string>
+    <string name="crash_log_title">سجل الأخطاء</string>
+    <string name="crash_log_subtitle">الانهيارات والأخطاء المسجلة (%1$d)</string>
+    <string name="crash_log_open">عرض سجل الأخطاء</string>
+    <string name="crash_log_empty">لا توجد أخطاء مسجلة حتى الآن.</string>
+    <string name="crash_log_copy">نسخ</string>
+    <string name="crash_log_copied">تم النسخ إلى الحافظة</string>
+    <string name="crash_log_clear">مسح</string>
+    <string name="crash_log_screen">الشاشة: %1$s</string>
 </resources>
